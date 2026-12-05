@@ -40,7 +40,7 @@ public final class Pgs {
         return new PgSettings(
                         r.name(), r.accent(), r.city(), stored.address(), stored.upiId(), stored.rentDueDay(),
                         stored.mealCutoffs(), stored.mealCostPerPlate(), stored.wifiName(), stored.wifiPassword(),
-                        stored.quietHours(), stored.houseRules())
+                        stored.quietHours(), stored.houseRules(), stored.utilities())
                 .normalized();
     }
 

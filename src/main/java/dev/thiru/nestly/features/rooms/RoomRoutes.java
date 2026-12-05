@@ -8,11 +8,12 @@ import dev.thiru.nestly.web.Http;
 import in.jolt.Router;
 import in.jolt.db.DbException;
 import in.jolt.db.TxMode;
+import java.util.List;
 
 /** /api/rooms and /api/manage/rooms|allotments. */
 public final class RoomRoutes {
 
-    public record RoomReq(String label, Integer floor, String kind, Integer capacity, Integer rentPerBed) {}
+    public record RoomReq(String label, Integer floor, String kind, Integer capacity, Integer rentPerBed, List<String> tags) {}
 
     public record AllotReq(Long memberId, Long roomId) {}
 
@@ -47,19 +48,30 @@ public final class RoomRoutes {
     public void register(Router r) {
         r.get("/rooms", (req, res) -> {
             Ctx ctx = Ctx.of(req).requireMember();
-            res.json(rooms.list(deps.db(), ctx.pgId()));
+            String kind = req.query("kind");
+            boolean byKind = kind != null && !kind.isBlank();
+            Http.Validation.start()
+                    .check(!byKind || "AC".equals(kind) || "NON_AC".equals(kind), "kind", "must be AC or NON_AC")
+                    .validate();
+            String tagQ = req.query("tag");
+            String tag = tagQ == null || tagQ.isBlank() ? null : Rooms.normalizeTag(tagQ);
+            res.json(rooms.list(deps.db(), ctx.pgId()).stream()
+                    .filter(room -> !byKind || room.kind().equals(kind))
+                    .filter(room -> tag == null || room.tags().contains(tag))
+                    .toList());
         });
 
         r.post("/manage/rooms", (req, res) -> {
             Ctx ctx = Ctx.of(req).requirePgAdmin();
             RoomReq in = Http.body(req, RoomReq.class);
             validate(in, false);
+            List<String> tags = in.tags() == null ? List.of() : Rooms.normalizeTags(in.tags());
             try {
                 Rooms.Room room = deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
                     long id = sql.insert(
-                                    "INSERT INTO rooms (pg_id, label, floor, kind, capacity, rent_per_bed) VALUES (?,?,?,?,?,?)",
+                                    "INSERT INTO rooms (pg_id, label, floor, kind, capacity, rent_per_bed, tags) VALUES (?,?,?,?,?,?,?)",
                                     ctx.pgId(), in.label().strip(), in.floor() == null ? 0 : in.floor(), in.kind(), in.capacity(),
-                                    in.rentPerBed() == null ? 0 : in.rentPerBed())
+                                    in.rentPerBed() == null ? 0 : in.rentPerBed(), rooms.tagsJson(tags))
                             .orElseThrow();
                     deps.audit().log(sql, ctx.pgId(), ctx.memberId(), "ROOM_CREATED", in.label());
                     return rooms.get(sql, ctx.pgId(), id);
@@ -78,6 +90,7 @@ public final class RoomRoutes {
             long id = Http.id(req, "id");
             RoomReq in = Http.body(req, RoomReq.class);
             validate(in, true);
+            String tagsJson = in.tags() == null ? null : rooms.tagsJson(Rooms.normalizeTags(in.tags()));
             Rooms.Room room;
             try {
                 room = deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
@@ -87,8 +100,10 @@ public final class RoomRoutes {
                     }
                     sql.update(
                             "UPDATE rooms SET label = COALESCE(?, label), floor = COALESCE(?, floor), kind = COALESCE(?, kind),"
-                                    + " capacity = COALESCE(?, capacity), rent_per_bed = COALESCE(?, rent_per_bed) WHERE id = ? AND pg_id = ?",
-                            in.label() == null ? null : in.label().strip(), in.floor(), in.kind(), in.capacity(), in.rentPerBed(), id, ctx.pgId());
+                                    + " capacity = COALESCE(?, capacity), rent_per_bed = COALESCE(?, rent_per_bed),"
+                                    + " tags = COALESCE(?, tags) WHERE id = ? AND pg_id = ?",
+                            in.label() == null ? null : in.label().strip(), in.floor(), in.kind(), in.capacity(), in.rentPerBed(),
+                            tagsJson, id, ctx.pgId());
                     return rooms.get(sql, ctx.pgId(), id);
                 });
             } catch (DbException e) {

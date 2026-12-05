@@ -3,6 +3,8 @@ package dev.thiru.nestly.features.dashboard;
 import dev.thiru.nestly.core.Deps;
 import dev.thiru.nestly.core.MemberPublic;
 import dev.thiru.nestly.features.auth.Devices;
+import dev.thiru.nestly.features.finance.Finance;
+import dev.thiru.nestly.features.inventory.Inventory;
 import dev.thiru.nestly.features.meals.Meals;
 import dev.thiru.nestly.features.menu.PollRoutes;
 import dev.thiru.nestly.features.rent.Rent;
@@ -30,11 +32,16 @@ public final class DashboardRoutes {
     private final Rent rent;
     private final Devices devices;
 
+    private final Finance finance;
+    private final Inventory inventory;
+
     public DashboardRoutes(Deps deps, Meals meals, Rent rent, Devices devices) {
         this.deps = deps;
         this.meals = meals;
         this.rent = rent;
         this.devices = devices;
+        this.finance = new Finance(deps, rent);
+        this.inventory = new Inventory(deps);
     }
 
     private static int count(Sql sql, String query, Object... args) {
@@ -76,10 +83,15 @@ public final class DashboardRoutes {
                 out.put("openComplaints",
                         count(sql, "SELECT COUNT(*) FROM complaints WHERE pg_id = ? AND status IN ('OPEN','IN_PROGRESS')", pg));
                 out.put("outstandingRent", rent.outstanding(sql, pg, null));
+                // Lane C: bills, expenses, inventory.
+                out.put("monthExpenses", finance.monthExpenses(sql, pg));
+                out.put("lowStock", inventory.lowStock(sql, pg, null));
+                out.put("billsDue", finance.billsDue(sql, pg));
             }
             if (ctx.isKitchen()) {
                 out.put("tomorrowHeadcount", meals.headcount(sql, pg, today.plusDays(1)));
                 out.put("todayHeadcount", meals.headcount(sql, pg, today));
+                out.put("lowStockFood", inventory.lowStock(sql, pg, "FOOD"));
             }
             if (!ctx.isKitchen()) {
                 out.put("myOutstanding", rent.outstanding(sql, pg, ctx.memberId()));

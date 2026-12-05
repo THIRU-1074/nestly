@@ -17,9 +17,17 @@ public final class Rooms {
 
     /** Mirrors Room in types.ts. */
     public record Room(
-            long id, String label, int floor, String kind, int capacity, int rentPerBed, List<MemberPublic> occupants) {}
+            long id, String label, int floor, String kind, int capacity, int rentPerBed, List<String> tags,
+            List<MemberPublic> occupants) {}
 
     public record AllotmentHistory(long memberId, String displayName, String room, String from, String to) {}
+
+    /** Suggested tags (ROOM_TAG_PRESETS in types.ts); free-text tags are allowed too. */
+    public static final List<String> TAG_PRESETS = List.of(
+            "ATTACHED_BATH", "COMMON_BATH", "BALCONY", "WINDOW", "GEYSER", "WARDROBE", "STUDY_TABLE", "FURNISHED",
+            "SEMI_FURNISHED", "WIFI_STRONG");
+    public static final int MAX_TAGS = 10;
+    public static final int MAX_TAG_LENGTH = 24;
 
     private final Deps deps;
 
@@ -27,12 +35,65 @@ public final class Rooms {
         this.deps = deps;
     }
 
-    private record Raw(long id, String label, int floor, String kind, int capacity, int rent) {}
+    private record Raw(long id, String label, int floor, String kind, int capacity, int rent, String tags) {}
 
-    private static final String SELECT = "SELECT id, label, floor, kind, capacity, rent_per_bed FROM rooms";
+    private static final String SELECT = "SELECT id, label, floor, kind, capacity, rent_per_bed, tags FROM rooms";
 
     private static Raw raw(java.sql.ResultSet rs) throws java.sql.SQLException {
-        return new Raw(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getInt(5), rs.getInt(6));
+        return new Raw(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getInt(5), rs.getInt(6), rs.getString(7));
+    }
+
+    /** "attached bath" / "Attached-Bath" -> "ATTACHED_BATH"; "" when nothing usable is left. */
+    public static String normalizeTag(String tag) {
+        if (tag == null) {
+            return "";
+        }
+        String t = tag.strip().toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]+", "_");
+        return t.replaceAll("^_+|_+$", "");
+    }
+
+    /**
+     * Normalizes to UPPER_SNAKE and drops duplicates (first spelling wins, order kept). Throws 422 for
+     * an empty or over-long tag or more than {@link #MAX_TAGS} distinct tags.
+     */
+    public static List<String> normalizeTags(List<String> tags) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (String raw : tags) {
+            String t = normalizeTag(raw);
+            if (t.isEmpty()) {
+                throw new ApiError(422, null, "Validation failed", Map.of("tags", "tags must contain letters or digits"));
+            }
+            if (t.length() > MAX_TAG_LENGTH) {
+                throw new ApiError(422, null, "Validation failed",
+                        Map.of("tags", "each tag must be at most " + MAX_TAG_LENGTH + " characters (" + t + ")"));
+            }
+            out.add(t);
+        }
+        if (out.size() > MAX_TAGS) {
+            throw new ApiError(422, null, "Validation failed", Map.of("tags", "at most " + MAX_TAGS + " tags"));
+        }
+        return List.copyOf(out);
+    }
+
+    public String tagsJson(List<String> tags) {
+        return deps.toJson(tags);
+    }
+
+    private List<String> tags(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<?> raw = deps.fromJson(json, List.class);
+            return raw.stream().map(String::valueOf).toList();
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private Room room(Raw r, Map<Long, List<MemberPublic>> occ) {
+        return new Room(r.id(), r.label(), r.floor(), r.kind(), r.capacity(), r.rent(), tags(r.tags()),
+                occ.getOrDefault(r.id(), List.of()));
     }
 
     public List<Room> list(Sql sql, long pgId) {
@@ -40,7 +101,7 @@ public final class Rooms {
         Map<Long, List<MemberPublic>> occ = occupants(sql, pgId);
         List<Room> out = new ArrayList<>();
         for (Raw r : rows) {
-            out.add(new Room(r.id(), r.label(), r.floor(), r.kind(), r.capacity(), r.rent(), occ.getOrDefault(r.id(), List.of())));
+            out.add(room(r, occ));
         }
         return out;
     }
@@ -48,7 +109,7 @@ public final class Rooms {
     public Room get(Sql sql, long pgId, long roomId) {
         Raw r = sql.queryOne(SELECT + " WHERE pg_id = ? AND id = ?", Rooms::raw, pgId, roomId)
                 .orElseThrow(() -> ApiError.notFound("Room"));
-        return new Room(r.id(), r.label(), r.floor(), r.kind(), r.capacity(), r.rent(), occupants(sql, pgId).getOrDefault(r.id(), List.of()));
+        return room(r, occupants(sql, pgId));
     }
 
     private Map<Long, List<MemberPublic>> occupants(Sql sql, long pgId) {

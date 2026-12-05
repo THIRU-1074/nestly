@@ -24,7 +24,8 @@ export type ErrorCode =
   | "ROOM_FULL"
   | "FORBIDDEN"
   | "NOT_FOUND"
-  | "CONFLICT";
+  | "CONFLICT"
+  | "INSUFFICIENT_STOCK"; // inventory USE/WASTE would take stock below 0
 
 export interface Problem {
   status: number;
@@ -137,9 +138,28 @@ export interface PgSettings {
   wifiPassword: string; // visible to members of this PG only
   quietHours: string; // free text e.g. "22:00-07:00"
   houseRules: string; // free text / markdown-lite
+  utilities: UtilityPolicy; // who pays electricity (EB) and internet
 }
 // GET /api/pg/settings -> PgSettings   (any member)
 // PUT /api/pg/settings PgSettings -> PgSettings  (owner; manager may too)
+//   `utilities` (or either half of it) may be omitted: the stored policy is kept. 422 field keys look
+//   like "utilities.electricity.ratePerUnit".
+
+// Utility billing policy. INCLUDED = the owner bears the cost, nothing is charged to residents.
+export type ElectricityMode = "INCLUDED" | "METERED_PER_ROOM" | "SPLIT_EQUAL";
+export type InternetMode = "INCLUDED" | "FIXED_PER_RESIDENT" | "SPLIT_EQUAL";
+export interface UtilityPolicy {
+  electricity: {
+    mode: ElectricityMode;
+    ratePerUnit: number; // rupees per kWh, 0-100, max 2 decimals; required (> 0) for METERED_PER_ROOM
+    appliesTo: "ALL_ROOMS" | "AC_ROOMS"; // whose residents are charged
+  };
+  internet: {
+    mode: InternetMode;
+    monthlyPerResident: number; // rupees; required (> 0) for FIXED_PER_RESIDENT
+  };
+}
+// Defaults: electricity {INCLUDED, 0, ALL_ROOMS}, internet {INCLUDED, 0}.
 
 // ---------------------------------------------------------------- members
 export interface MemberPublic {
@@ -208,10 +228,21 @@ export interface Room {
   kind: "AC" | "NON_AC";
   capacity: number; // beds
   rentPerBed: number;
+  tags: string[]; // UPPER_SNAKE, e.g. ["ATTACHED_BATH","BALCONY"]; see ROOM_TAG_PRESETS
   occupants: MemberPublic[];
 }
-export interface RoomReq { label: string; floor: number; kind: "AC" | "NON_AC"; capacity: number; rentPerBed: number }
-// GET    /api/rooms                  -> Room[] (any member)
+export interface RoomReq {
+  label: string; floor: number; kind: "AC" | "NON_AC"; capacity: number; rentPerBed: number;
+  tags?: string[]; // normalized server-side to UPPER_SNAKE ("attached bath" -> "ATTACHED_BATH"), duplicates dropped;
+  //                  max 10 tags, each max 24 chars (422 errors.tags). On PATCH: omitted = unchanged, [] = clear.
+}
+// Suggestions for the tag picker; free-text tags are allowed too.
+export const ROOM_TAG_PRESETS = [
+  "ATTACHED_BATH", "COMMON_BATH", "BALCONY", "WINDOW", "GEYSER", "WARDROBE", "STUDY_TABLE", "FURNISHED",
+  "SEMI_FURNISHED", "WIFI_STRONG",
+] as const;
+// GET    /api/rooms?kind=AC&tag=BALCONY -> Room[] (any member; both filters optional; tag is normalized
+//                                           like RoomReq.tags; bad kind -> 422)
 // POST   /api/manage/rooms RoomReq   -> 201 Room
 // PATCH  /api/manage/rooms/:id       -> Room
 // DELETE /api/manage/rooms/:id       -> 204 (409 if occupied)
@@ -279,10 +310,13 @@ export interface MealStats { days: number; platesSkipped: number; estimatedSavin
 
 // ---------------------------------------------------------------- rent
 export type DueStatus = "DUE" | "PARTIAL" | "PAID";
+// RENT = monthly rent, EXTRA = admin-added charge, EB / INTERNET = utility charges (see "utilities").
+export type RentDueKind = "RENT" | "EXTRA" | "EB" | "INTERNET";
 export interface RentDue {
   id: number;
   member: MemberPublic;
   period: string; // "2026-12"
+  kind: RentDueKind;
   amount: number;
   paid: number; // sum of APPROVED payments
   status: DueStatus;
@@ -427,6 +461,225 @@ export interface ChatMessage { id: number; channelId: number; author: MemberPubl
 //   then new EventSource(`/api/chat/stream?ticket=${ticket}`); event name "message", data = ChatMessage.
 //   Reconnect = fetch a new ticket.
 
+// ---------------------------------------------------------------- utilities (EB + internet charges)
+// Policy lives in PgSettings.utilities. Charges become RentDues of kind "EB" / "INTERNET" and are paid
+// and verified through the normal rent flow (POST /api/rent/payments, approve/reject), and count in
+// MyRent.outstanding and Dashboard.outstandingRent like any due. Owner/manager only.
+export interface MeterReadingRow {
+  roomId: number;
+  roomLabel: string;
+  kind: "AC" | "NON_AC";
+  billable: boolean; // false for NON_AC rooms when appliesTo is AC_ROOMS
+  residents: number; // ACTIVE residents currently in the room
+  opening: number | null; // whole kWh; unrecorded rows default to the previous period's closing (or null)
+  closing: number | null; // null until recorded
+  units: number | null; // closing - opening, when recorded
+  recorded: boolean;
+}
+export interface MeterReadingsReq {
+  period: string; // "YYYY-MM"
+  readings: { roomId: number; opening?: number; closing: number }[]; // opening defaults to the previous closing; closing >= opening
+}
+// GET /api/manage/utilities/meter-readings?period=   -> MeterReadingRow[]  (every room; default period = last month)
+// PUT /api/manage/utilities/meter-readings MeterReadingsReq -> MeterReadingRow[] (upsert; all-or-nothing;
+//     422 keys "readings[i].closing" / "readings[i].opening"; room of another PG -> 404)
+
+export type Utility = "electricity" | "internet"; // path segment
+export interface UtilityGenerateReq {
+  period: string; // "YYYY-MM" = the consumption month
+  totalBill?: number; // rupees, required (> 0) for SPLIT_EQUAL
+  dryRun?: boolean; // true = preview only, nothing written
+}
+export interface UtilityChargeLine {
+  member: MemberPublic;
+  roomLabel: string;
+  units?: number | null; // METERED_PER_ROOM: the whole room's kWh
+  amount: number; // whole rupees per person, rounded UP
+  alreadyBilled: boolean; // a due of this kind already exists for member+period (not created again)
+}
+export interface UtilityGenerateRes {
+  utility: Utility;
+  period: string;
+  mode: ElectricityMode | InternetMode;
+  dryRun: boolean;
+  lines: UtilityChargeLine[];
+  created: number; // dues created (dryRun: that would be created)
+  totalCharged: number; // sum of the created (or would-be-created) lines
+  missingReadings: string[]; // METERED_PER_ROOM: labels of rooms with eligible residents but no reading (skipped)
+}
+// POST /api/manage/utilities/:utility/generate UtilityGenerateReq -> UtilityGenerateRes
+//   Eligible: ACTIVE RESIDENTs with a current allotment (electricity + AC_ROOMS: AC rooms only).
+//   METERED_PER_ROOM: room units x ratePerUnit, split equally among the room's eligible residents.
+//   SPLIT_EQUAL: totalBill / eligible residents. FIXED_PER_RESIDENT: monthlyPerResident each.
+//   INCLUDED -> 409 INVALID_STATE ("included in rent"). Unknown :utility -> 404.
+//   Idempotent per member+period+kind: re-running creates only missing lines. Due date = rent due day
+//   of the month AFTER period (billed in arrears). Note e.g. "EB Nov 2026: 84 units × ₹9 ÷ 2 (A-101)".
+
+// ---------------------------------------------------------------- bills + expenses + finance (owner/manager only)
+export const EXPENSE_CATEGORIES = [
+  "ELECTRICITY", "INTERNET", "WATER", "GAS", "GROCERIES", "CLEANING_SUPPLIES", "SALARY", "MAINTENANCE",
+  "RENT_LEASE", "FURNITURE", "OTHER",
+] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export type ExpenseMethod = "CASH" | "UPI" | "BANK_TRANSFER" | "CARD" | "CHEQUE";
+
+// The PG's own recurring bills (EB connection, broadband, water, LPG, staff salary ...).
+export interface Bill {
+  id: number;
+  name: string; // max 80
+  category: ExpenseCategory;
+  vendor: string; // max 80
+  accountRef: string; // consumer no. / fibre account id / plan, max 80
+  amountEstimate: number; // rupees
+  dueDay: number; // 1-28
+  active: boolean;
+}
+export type BillReq = Omit<Bill, "id" | "vendor" | "accountRef" | "amountEstimate" | "active"> &
+  Partial<Pick<Bill, "vendor" | "accountRef" | "amountEstimate" | "active">>;
+export type BillMonthStatus = "RECORDED" | "DUE" | "OVERDUE"; // DUE = on/before the due day, nothing recorded
+export interface BillMonthRow {
+  bill: Bill;
+  period: string;
+  dueDate: string; // period at bill.dueDay
+  status: BillMonthStatus;
+  expense: Expense | null; // the expense recorded for this bill+period (may itself be UNPAID)
+}
+export interface RecordBillReq {
+  period: string; // "YYYY-MM"
+  amount: number;
+  paidOn?: string; // <= today; with paidOn or method the expense is PAID (paidOn defaults to today), else UNPAID
+  method?: ExpenseMethod;
+  billFileId?: number; // FileRef id uploaded by an owner/manager of this PG
+  note?: string;
+}
+// GET   /api/manage/bills                    -> Bill[] (active first)
+// POST  /api/manage/bills BillReq            -> 201 Bill
+// PATCH /api/manage/bills/:id Partial<BillReq> -> Bill
+// GET   /api/manage/bills/month?period=      -> BillMonthRow[] (active bills + inactive ones recorded that month; default this month)
+// POST  /api/manage/bills/:id/record RecordBillReq -> 201 Expense (category/vendor from the bill, title "<name> - Dec 2026";
+//                                                     one per bill per period, else 409 CONFLICT)
+
+export interface Expense {
+  id: number;
+  category: ExpenseCategory;
+  title: string;
+  vendor: string;
+  amount: number;
+  expenseDate: string;
+  status: "PAID" | "UNPAID";
+  paidOn: string | null;
+  method: ExpenseMethod | null;
+  billFileId: number | null; // GET /api/files/:id shows it to owner/manager
+  billId: number | null; // set when recorded from a Bill
+  period: string | null; // set when recorded from a Bill
+  inventoryMoveId: number | null; // set when created by an inventory PURCHASE (then not deletable)
+  note: string;
+  createdBy: MemberPublic;
+  createdAt: string;
+}
+export interface ExpenseReq {
+  category: ExpenseCategory;
+  title: string; // max 120
+  amount: number; // 1-10,000,000
+  vendor?: string;
+  expenseDate?: string; // default today
+  status?: "PAID" | "UNPAID"; // default PAID
+  paidOn?: string; // PAID: default expenseDate on create, today when marking paid; UNPAID clears paidOn + method
+  method?: ExpenseMethod;
+  billFileId?: number; // must be uploaded by an owner/manager of this PG (422 errors.billFileId)
+  note?: string; // max 500
+}
+// GET    /api/manage/expenses?from=&to=&category=&status=  -> Expense[] (from/to filter expenseDate; newest first; max 500)
+// POST   /api/manage/expenses ExpenseReq            -> 201 Expense
+// PATCH  /api/manage/expenses/:id Partial<ExpenseReq> -> Expense  (mark paid: {status:"PAID", paidOn?, method?})
+// DELETE /api/manage/expenses/:id                   -> 204 (409 CONFLICT if inventoryMoveId is set; audited)
+
+// Cash basis: income = APPROVED rent payments by paidOn month (split by due kind); expenses = PAID
+// expenses by paidOn month. UNPAID expenses only appear in totals.unpaidExpenses.
+export interface FinanceIncome { rent: number; eb: number; internet: number; extra: number; total: number }
+export interface FinanceMonth {
+  period: string;
+  income: FinanceIncome;
+  expenses: Record<ExpenseCategory, number>; // every category present (0 when none)
+  expenseTotal: number;
+  net: number; // income.total - expenseTotal
+}
+export interface FinanceSummary {
+  from: string;
+  to: string;
+  months: FinanceMonth[]; // one per month from..to, oldest first
+  totals: {
+    income: FinanceIncome;
+    expenses: Record<ExpenseCategory, number>;
+    expenseTotal: number;
+    net: number;
+    outstandingDues: number; // all unpaid resident dues right now (= Dashboard.outstandingRent)
+    unpaidExpenses: number; // all UNPAID expenses right now
+  };
+}
+// GET /api/manage/finance/summary?from=YYYY-MM&to=YYYY-MM -> FinanceSummary (default: last 6 months to this month; max 24)
+
+// ---------------------------------------------------------------- inventory (food + cleaning stock)
+// Owner/manager: everything. KITCHEN_STAFF: FOOD only (CLEANING items -> 403, lists filtered to FOOD,
+// no recordExpense). Residents: 403. Quantities are decimals with at most 3 places (stored exactly).
+export type InventoryCategory = "FOOD" | "CLEANING";
+export type InventoryUnit = "kg" | "g" | "L" | "ml" | "pcs" | "packet" | "bottle";
+export interface InventoryItem {
+  id: number;
+  name: string; // unique per PG, max 60
+  category: InventoryCategory;
+  unit: InventoryUnit;
+  quantity: number;
+  reorderLevel: number;
+  lastPurchaseCost: number | null; // rupees per unit, from the latest PURCHASE with a cost
+  active: boolean;
+  low: boolean; // active && quantity <= reorderLevel
+}
+export interface InventoryItemReq {
+  name: string;
+  category: InventoryCategory;
+  unit: InventoryUnit;
+  quantity?: number; // opening stock (recorded as an ADJUST move "Opening stock"); create only
+  reorderLevel?: number;
+  active?: boolean;
+}
+export type InventoryMoveKind = "PURCHASE" | "USE" | "WASTE" | "ADJUST";
+export interface InventoryMove {
+  id: number;
+  itemId: number;
+  kind: InventoryMoveKind;
+  quantity: number; // as entered; for ADJUST the new absolute count
+  delta: number; // signed change applied to the stock
+  unitCost: number | null; // rupees (PURCHASE)
+  totalCost: number | null; // rupees (PURCHASE)
+  note: string;
+  by: MemberPublic;
+  at: string;
+  expenseId: number | null; // the expense created by recordExpense
+}
+export interface InventoryMoveReq {
+  kind: InventoryMoveKind;
+  quantity: number; // > 0 (ADJUST: >= 0, the absolute count)
+  unitCost?: number; // PURCHASE only; the other cost is derived when one is given
+  totalCost?: number; // PURCHASE only
+  note?: string;
+  recordExpense?: boolean; // PURCHASE + owner/manager only: also creates a PAID expense (GROCERIES for FOOD,
+  //                          CLEANING_SUPPLIES for CLEANING), linked to the move; needs a cost
+  method?: ExpenseMethod; // for that expense, default CASH
+}
+export interface InventoryMoveRes { item: InventoryItem; move: InventoryMove }
+export interface InventorySummary {
+  lowStock: Partial<Record<InventoryCategory, number>>; // kitchen staff get FOOD only
+  purchaseValueThisMonth: Partial<Record<InventoryCategory, number>>; // rupees, PURCHASE totalCost this month
+  purchaseTotalThisMonth: number;
+}
+// GET   /api/inventory/items?category=&low=true -> InventoryItem[]
+// POST  /api/inventory/items InventoryItemReq   -> 201 InventoryItem (409 CONFLICT on a duplicate name)
+// PATCH /api/inventory/items/:id Partial<Omit<InventoryItemReq,"quantity">> -> InventoryItem (stock changes only via moves)
+// POST  /api/inventory/items/:id/moves InventoryMoveReq -> 201 InventoryMoveRes (USE/WASTE below 0 -> 409 INSUFFICIENT_STOCK)
+// GET   /api/inventory/items/:id/moves?limit=50 -> InventoryMove[] (newest first; limit 1-500)
+// GET   /api/inventory/summary                  -> InventorySummary
+
 // ---------------------------------------------------------------- dashboard
 export interface Dashboard {
   role: Role;
@@ -439,6 +692,10 @@ export interface Dashboard {
   // kitchen + admin
   tomorrowHeadcount?: Headcount;
   todayHeadcount?: Headcount;
+  monthExpenses?: number; // admins: PAID expenses with paidOn in the current month
+  lowStock?: number; // admins: active inventory items at or below their reorder level (all categories)
+  billsDue?: number; // admins: active bills with nothing recorded this month (DUE or OVERDUE)
+  lowStockFood?: number; // kitchen + admins: low FOOD items
   // resident
   myOutstanding?: number;
   myTodayMeals?: MealDay;

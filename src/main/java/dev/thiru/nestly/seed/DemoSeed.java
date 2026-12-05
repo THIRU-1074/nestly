@@ -75,6 +75,7 @@ public final class DemoSeed {
             long g1 = room(sql, grn, "G-1", 0, "AC", 2, 8000);
             allot(sql, grn, g.get("r1"), g1);
             allot(sql, grn, g.get("r2"), g1);
+            DemoC.seed(sql, deps, pgs, srv, m, grn, g);
             return null;
         });
         LOG.log(Level.INFO, "Demo data seeded: SRV-0001..SRV-0009 and GRN-0001..GRN-0003, password " + PASSWORD);
@@ -83,7 +84,8 @@ public final class DemoSeed {
     private long pg(Sql sql, String code, String name, String accent, String city, String address, String upi, String wifi, String wifiPw) {
         PgSettings s = new PgSettings(name, accent, city, address, upi, 5, PgSettings.defaultCutoffs(), 70, wifi, wifiPw,
                 "22:30-06:30",
-                "1. Gate closes at 11:30 PM.\n2. Mark meals before the cut-off to avoid food waste.\n3. Visitors only in the lobby.");
+                "1. Gate closes at 11:30 PM.\n2. Mark meals before the cut-off to avoid food waste.\n3. Visitors only in the lobby.",
+                PgSettings.Utilities.defaults());
         long id = sql.insert(
                         "INSERT INTO pgs (code, name, accent, city, settings, created_at) VALUES (?,?,?,?,?,?)",
                         code, name, accent, city, deps.toJson(s), deps.nowText())

@@ -15,7 +15,8 @@ public final class Rent {
 
     /** Mirrors RentDue in types.ts. */
     public record RentDue(
-            long id, MemberPublic member, String period, int amount, int paid, String status, String dueDate, String note) {}
+            long id, MemberPublic member, String period, String kind, int amount, int paid, String status, String dueDate,
+            String note) {}
 
     /** Mirrors RentPayment in types.ts. */
     public record RentPayment(
@@ -25,7 +26,7 @@ public final class Rent {
     /** Mirrors MyRent in types.ts. */
     public record MyRent(List<RentDue> dues, List<RentPayment> payments, String upiId, long outstanding) {}
 
-    record DueRow(long id, long memberId, String period, int amount, int paid, String dueDate, String note) {
+    record DueRow(long id, long memberId, String period, int amount, int paid, String dueDate, String note, String kind) {
         String status() {
             return Rent.status(amount, paid);
         }
@@ -38,7 +39,7 @@ public final class Rent {
     static final String DUE_SELECT =
             "SELECT d.id, d.member_id, d.period, d.amount,"
                     + " COALESCE((SELECT SUM(p.amount) FROM rent_payments p WHERE p.due_id = d.id AND p.status = 'APPROVED'), 0) AS paid,"
-                    + " d.due_date, d.note FROM rent_dues d";
+                    + " d.due_date, d.note, d.kind FROM rent_dues d";
 
     static final String PAYMENT_SELECT =
             "SELECT p.id, p.due_id, p.member_id, d.period, p.amount, p.method, p.utr, p.paid_on, p.proof_file_id,"
@@ -46,7 +47,8 @@ public final class Rent {
                     + " FROM rent_payments p JOIN rent_dues d ON d.id = p.due_id";
 
     static DueRow due(ResultSet rs) throws SQLException {
-        return new DueRow(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getInt(4), rs.getInt(5), rs.getString(6), rs.getString(7));
+        return new DueRow(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getInt(4), rs.getInt(5), rs.getString(6), rs.getString(7),
+                rs.getString(8));
     }
 
     static PaymentRow payment(ResultSet rs) throws SQLException {
@@ -71,7 +73,8 @@ public final class Rent {
     }
 
     RentDue view(DueRow r, Map<Long, MemberPublic> members) {
-        return new RentDue(r.id(), members.get(r.memberId()), r.period(), r.amount(), r.paid(), r.status(), r.dueDate(), r.note());
+        return new RentDue(
+                r.id(), members.get(r.memberId()), r.period(), r.kind(), r.amount(), r.paid(), r.status(), r.dueDate(), r.note());
     }
 
     RentPayment view(PaymentRow p, Map<Long, MemberPublic> members) {

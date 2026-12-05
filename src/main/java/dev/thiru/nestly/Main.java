@@ -6,6 +6,7 @@ import dev.thiru.nestly.core.Deps;
 import dev.thiru.nestly.core.Members;
 import dev.thiru.nestly.features.RegistryA;
 import dev.thiru.nestly.features.RegistryB;
+import dev.thiru.nestly.features.RegistryC;
 import dev.thiru.nestly.features.auth.Accounts;
 import dev.thiru.nestly.features.auth.AuthRoutes;
 import dev.thiru.nestly.features.auth.Challenges;
@@ -138,6 +139,7 @@ public final class Main {
             Core core = new Core(app, pgs, rooms, devices);
             RegistryA.register(api, deps, core);
             RegistryB.register(api, deps, core);
+            RegistryC.register(api, deps, core);
             app.use("/api", api);
 
             app.every("challenge-purge", Duration.ofMinutes(1), challenges::purge);

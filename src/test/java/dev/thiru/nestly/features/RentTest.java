@@ -123,7 +123,10 @@ class RentTest {
         Map<String, Object> d = ((List<Map<String, Object>>) me.get("dues")).get(0);
         assertEquals(5000L, num(d.get("paid")));
         assertEquals("PARTIAL", d.get("status"));
-        assertEquals(1, ((List<?>) me.get("payments")).size());
+        // Lane C's demo also seeds an approved EB payment for last month, so count this due's payments only.
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> payments = (List<Map<String, Object>>) me.get("payments");
+        assertEquals(1, payments.stream().filter(x -> num(x.get("dueId")) == due).count());
 
         // Reject needs a reason.
         long second = LaneA.id(map(pay(r5, due, 3500, "UPI", "UTR500002", "2026-12-07", file).status(201)));
