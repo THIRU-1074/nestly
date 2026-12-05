@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
-import { TextField } from '../../components/Field';
-import { IconInfo } from '../../components/Icons';
+import { BusyLabel } from '../../components/Bits';
+import { PasswordField, TextField } from '../../components/Field';
+import { IconAlert } from '../../components/Icons';
 import { useTitle } from '../../hooks/useTitle';
 import { homeFor } from '../../nav';
 import { DeviceState, type DeviceProblem } from './DeviceState';
 import { deviceProblemOf, fieldErrorsOf } from './deviceError';
-import { PublicShell } from './PublicShell';
+import { DeviceNote, PublicShell } from './PublicShell';
 
 export default function JoinPage() {
   useTitle('Activate your account');
@@ -87,10 +88,9 @@ export default function JoinPage() {
           hint="What other residents see in chat and tournaments. Your phone number is never shown."
           error={errors.displayName}
         />
-        <TextField
+        <PasswordField
           label="New password"
           name="password"
-          type="password"
           autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -98,10 +98,9 @@ export default function JoinPage() {
           error={errors.password}
           required
         />
-        <TextField
+        <PasswordField
           label="Confirm password"
           name="confirm"
-          type="password"
           autoComplete="new-password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
@@ -109,18 +108,16 @@ export default function JoinPage() {
           required
         />
         {error && (
-          <p className="field__error" role="alert">
-            {error}
+          <p className="form-error" role="alert">
+            <IconAlert size={18} />
+            <span>{error}</span>
           </p>
         )}
         <button type="submit" className="btn btn--primary btn--lg btn--block" disabled={busy}>
-          {busy ? 'Activating…' : 'Activate and sign in'}
+          <BusyLabel busy={busy}>Activate and sign in</BusyLabel>
         </button>
       </form>
-      <div className="notice">
-        <IconInfo size={18} />
-        <p className="small">This phone becomes your Nestly device. Signing in elsewhere later will need your manager’s approval.</p>
-      </div>
+      <DeviceNote>This phone becomes your Nestly device. Signing in anywhere else later needs your manager’s approval.</DeviceNote>
       <p className="public__alt">
         Already active? <Link to="/login">Sign in</Link>
       </p>

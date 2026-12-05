@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { membersApi } from '../../../api/members';
 import { rentApi } from '../../../api/rent';
 import { SelectField, TextField } from '../../../components/Field';
+import { BusyLabel } from '../../../components/Bits';
 import { Modal } from '../../../components/Modal';
 import { useToast } from '../../../components/Toasts';
 import { useAsync } from '../../../hooks/useAsync';
@@ -53,7 +54,7 @@ export function ChargeModal({ period, onClose, onAdded }: { period: string; onCl
             Cancel
           </button>
           <button type="submit" form="charge-form" className="btn btn--primary" disabled={busy}>
-            {busy ? 'Adding…' : 'Add charge'}
+            <BusyLabel busy={busy}>Add charge</BusyLabel>
           </button>
         </>
       }

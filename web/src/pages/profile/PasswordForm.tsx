@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { membersApi } from '../../api/members';
-import { Card } from '../../components/Bits';
+import { BusyLabel, Card } from '../../components/Bits';
 import { TextField } from '../../components/Field';
 import { useToast } from '../../components/Toasts';
+import { useDoneFlash } from '../../hooks/useAction';
 
 export function PasswordForm() {
   const toast = useToast();
@@ -12,6 +13,7 @@ export function PasswordForm() {
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [done, flashDone] = useDoneFlash();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -25,6 +27,7 @@ export function PasswordForm() {
     try {
       await membersApi.changePassword(current, next);
       toast.show('Password changed', 'success');
+      flashDone();
       setCurrent('');
       setNext('');
       setConfirm('');
@@ -53,7 +56,9 @@ export function PasswordForm() {
         </div>
         <div className="row row--end">
           <button type="submit" className="btn btn--primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Change password'}
+            <BusyLabel busy={busy} done={done}>
+              Change password
+            </BusyLabel>
           </button>
         </div>
       </form>

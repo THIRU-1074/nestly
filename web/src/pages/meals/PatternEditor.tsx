@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { mealsApi } from '../../api/meals';
 import type { Meal, MyMeals, Weekday, WeeklyPattern } from '../../api/types';
-import { Card } from '../../components/Bits';
+import { BusyLabel, Card } from '../../components/Bits';
 import { IconInfo } from '../../components/Icons';
 import { useAction } from '../../hooks/useAction';
 import { MEAL_LABEL, MEALS, WEEKDAY_LABEL, WEEKDAYS } from '../../lib/format';
@@ -13,7 +13,7 @@ function samePattern(a: WeeklyPattern, b: WeeklyPattern): boolean {
 
 export function PatternEditor({ data, onSaved }: { data: MyMeals; onSaved: (m: MyMeals) => void }) {
   const [draft, setDraft] = useState<WeeklyPattern>(data.pattern);
-  const { busy, run } = useAction();
+  const { busy, done, run } = useAction();
 
   useEffect(() => setDraft(data.pattern), [data.pattern]);
 
@@ -74,7 +74,9 @@ export function PatternEditor({ data, onSaved }: { data: MyMeals; onSaved: (m: M
             Reset
           </button>
           <button type="button" className="btn btn--primary" disabled={!dirty || busy} onClick={() => void save()}>
-            {busy ? 'Saving…' : 'Save pattern'}
+            <BusyLabel busy={busy} done={done}>
+              Save pattern
+            </BusyLabel>
           </button>
         </div>
       </div>

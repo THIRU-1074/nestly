@@ -4,7 +4,7 @@ import { ApiError } from '../../api/client';
 import { complaintsApi } from '../../api/complaints';
 import { filesApi } from '../../api/files';
 import type { Complaint, ComplaintCategory } from '../../api/types';
-import { Card, PageHeader } from '../../components/Bits';
+import { BusyLabel, Card, PageHeader } from '../../components/Bits';
 import { SelectField, TextArea, TextField } from '../../components/Field';
 import { useToast } from '../../components/Toasts';
 import { useTitle } from '../../hooks/useTitle';
@@ -93,7 +93,7 @@ export default function NewComplaintPage() {
               Cancel
             </button>
             <button type="submit" className="btn btn--primary" disabled={busy}>
-              {busy ? 'Sending…' : 'Raise complaint'}
+              <BusyLabel busy={busy}>Raise complaint</BusyLabel>
             </button>
           </div>
         </form>

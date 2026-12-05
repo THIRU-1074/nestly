@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { tournamentsApi } from '../../api/tournaments';
 import type { Match, MemberPublic, Tournament, TournamentDetail } from '../../api/types';
 import { useMe } from '../../auth/AuthContext';
-import { Avatar, Card, Chip, PageHeader, StatusChip } from '../../components/Bits';
+import { Avatar, BusyLabel, Card, Chip, PageHeader, StatusChip } from '../../components/Bits';
 import { TextField } from '../../components/Field';
 import { IconTrophy } from '../../components/Icons';
 import { ConfirmDialog, Modal } from '../../components/Modal';
@@ -209,7 +209,7 @@ export default function TournamentPage() {
                     Cancel
                   </button>
                   <button type="button" className="btn btn--primary" onClick={record} disabled={busy}>
-                    {busy ? 'Saving…' : 'Confirm winner'}
+                    <BusyLabel busy={busy}>Confirm winner</BusyLabel>
                   </button>
                 </>
               }

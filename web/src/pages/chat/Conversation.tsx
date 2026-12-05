@@ -55,6 +55,9 @@ export function Conversation({
   // How to adjust scroll after the next render: stick to the bottom, or keep position after prepending.
   const pendingScroll = useRef<{ kind: 'bottom' } | { kind: 'keep'; height: number; top: number } | null>(null);
   const readTimer = useRef<number>();
+  // Ids of messages that arrived while the conversation was open (sent here or live over SSE).
+  // Only these slide in; history from the initial page, "load older" and resyncs stays still.
+  const arrived = useRef(new Set<number>());
   const onReadRef = useRef(onRead);
   onReadRef.current = onRead;
 
@@ -142,6 +145,7 @@ export function Conversation({
         const el = scroller.current;
         const nearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
         if (nearBottom || m.author.id === me.id) pendingScroll.current = { kind: 'bottom' };
+        if (!messagesRef.current.some((c) => c.id === m.id)) arrived.current.add(m.id);
         setMessages((cur) => mergeMessages(cur, [m]));
         if (m.author.id !== me.id) markRead();
       }),
@@ -191,6 +195,7 @@ export function Conversation({
     try {
       const sent = await chatApi.send(channel.id, body);
       pendingScroll.current = { kind: 'bottom' };
+      if (!messagesRef.current.some((c) => c.id === sent.id)) arrived.current.add(sent.id);
       setMessages((cur) => mergeMessages(cur, [sent]));
       setDraft('');
       onSent(sent);
@@ -274,7 +279,7 @@ export function Conversation({
                       <span>{dayLabel(day)}</span>
                     </p>
                   )}
-                  <div className={`msg ${mine ? 'msg--mine' : ''} ${grouped ? 'msg--grouped' : ''}`}>
+                  <div className={`msg ${mine ? 'msg--mine' : ''} ${grouped ? 'msg--grouped' : ''} ${arrived.current.has(m.id) ? 'msg--new' : ''}`}>
                     {!mine && !grouped && channel.kind !== 'DM' && (
                       <p className="msg__author">
                         {m.author.displayName}

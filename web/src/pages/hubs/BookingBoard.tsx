@@ -12,10 +12,11 @@ import { useAction } from '../../hooks/useAction';
 import { useAsync } from '../../hooks/useAsync';
 import { addDays, nowClock, today } from '../../lib/dates';
 import { formatClock, formatDate } from '../../lib/format';
+import { animateOut, DUR, EASE_IN } from '../../lib/motion';
 import { isAdmin } from '../../lib/roles';
 import { BookingModal } from './BookingModal';
 import { DAY_END_MIN, DAY_START_MIN, minutesOf } from './slots';
-import { Timeline } from './Timeline';
+import { BAR_EXIT, Timeline } from './Timeline';
 
 export function BookingBoard({ hub }: { hub: Hub }) {
   const me = useMe();
@@ -47,7 +48,14 @@ export function BookingBoard({ hub }: { hub: Hub }) {
     const target = toCancel;
     const ok = await run(() => hubsApi.cancel(hub, target.id), 'Booking cancelled');
     setToCancel(null);
-    if (ok !== undefined) bookings.setData((list) => list?.filter((b) => b.id !== target.id));
+    if (ok === undefined) return;
+    // Collapse the bar and fade the list row, then drop the booking.
+    const sel = `[data-booking="${target.id}"]`;
+    await Promise.all([
+      animateOut(document.querySelectorAll(`.timeline__bar${sel}`), BAR_EXIT, { duration: DUR.base, easing: EASE_IN }),
+      animateOut(document.querySelectorAll(`.list__item${sel}`), [{ opacity: 1 }, { opacity: 0 }], { duration: DUR.base, easing: EASE_IN }),
+    ]);
+    bookings.setData((list) => list?.filter((b) => b.id !== target.id));
   };
 
   const sorted = [...(bookings.data ?? [])].sort((a, b) => a.start.localeCompare(b.start));
@@ -100,7 +108,8 @@ export function BookingBoard({ hub }: { hub: Hub }) {
                 <Loading rows={active.length || 2} />
               </div>
             ) : (
-              <Timeline resources={active} bookings={bookings.data} myId={me.id} nowPercent={nowPercent} onBook={openBooking} />
+              // While a fetch is in flight the shown bars may belong to the previous day.
+              <Timeline date={bookings.loading ? '' : date} resources={active} bookings={bookings.data} myId={me.id} nowPercent={nowPercent} onBook={openBooking} />
             )
           }
         </AsyncView>
@@ -115,7 +124,7 @@ export function BookingBoard({ hub }: { hub: Hub }) {
               {sorted.map((b) => {
                 const mine = b.member.id === me.id;
                 return (
-                  <li key={b.id} className="list__item">
+                  <li key={b.id} className="list__item" data-booking={b.id}>
                     <div className="booking-time num">
                       {formatClock(b.start)}
                       <span className="muted"> – {formatClock(b.end)}</span>

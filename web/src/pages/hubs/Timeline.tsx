@@ -1,10 +1,18 @@
 // A day timeline per resource: one horizontal track (05:00 to 23:45, the bookable day) with a bar per booking.
 // Each bar also carries a text label, and the list under the timeline repeats the bookings as
 // text, so screen-reader users get the same information.
+import { useLayoutEffect, useRef } from 'react';
 import type { HubBooking, HubResource } from '../../api/types';
 import { IconPlus } from '../../components/Icons';
 import { formatClock } from '../../lib/format';
+import { animate, DUR, EASE_SPRING } from '../../lib/motion';
 import { DAY_END_MIN, DAY_START_MIN, barGeometry } from './slots';
+
+/** Cancelling a booking collapses its bar (and list row) out before it is removed. */
+export const BAR_EXIT: Keyframe[] = [
+  { transform: 'scaleX(1)', opacity: 1 },
+  { transform: 'scaleX(0)', opacity: 0 },
+];
 
 const HOURS: number[] = [];
 for (let m = DAY_START_MIN; m <= DAY_END_MIN; m += 180) HOURS.push(m / 60);
@@ -16,12 +24,15 @@ function hourLabel(h: number): string {
 }
 
 export function Timeline({
+  date,
   resources,
   bookings,
   myId,
   nowPercent,
   onBook,
 }: {
+  /** The day shown; when it changes the bars are a new set and do not animate. */
+  date: string;
   resources: HubResource[];
   bookings: HubBooking[];
   myId: number;
@@ -29,8 +40,26 @@ export function Timeline({
   nowPercent: number | null;
   onBook: (resourceId: number) => void;
 }) {
+  // Bars for bookings that appear after the first render (just booked) grow in from their start.
+  // A different day is a new dataset, not new bookings: nothing animates then.
+  const root = useRef<HTMLDivElement>(null);
+  const known = useRef<{ date: string; ids: Set<number> } | null>(null);
+  useLayoutEffect(() => {
+    const ids = new Set(bookings.map((b) => b.id));
+    const prev = known.current?.date === date ? known.current.ids : null;
+    known.current = { date, ids };
+    if (!prev) return;
+    ids.forEach((id) => {
+      if (prev.has(id)) return;
+      animate(root.current?.querySelector(`.timeline__bar[data-booking="${id}"]`), [
+        { transform: 'scaleX(0)', opacity: 0 },
+        { transform: 'scaleX(1)', opacity: 1 },
+      ], { duration: DUR.slow + 80, easing: EASE_SPRING });
+    });
+  }, [bookings, date]);
+
   return (
-    <div className="timeline" aria-label="Bookings timeline">
+    <div className="timeline" aria-label="Bookings timeline" ref={root}>
       <div className="timeline__scale" aria-hidden="true">
         <span className="timeline__name" />
         <div className="timeline__ticks">
@@ -66,6 +95,7 @@ export function Timeline({
                 return (
                   <span
                     key={b.id}
+                    data-booking={b.id}
                     className={`timeline__bar ${b.member.id === myId ? 'is-mine' : ''}`}
                     style={{ left: `${g.left}%`, width: `${g.width}%` }}
                     title={`${b.member.displayName}: ${formatClock(b.start)} to ${formatClock(b.end)}`}

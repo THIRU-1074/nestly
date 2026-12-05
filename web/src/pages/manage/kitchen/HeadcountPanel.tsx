@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { mealsApi } from '../../../api/meals';
 import type { HeadcountMeal, Meal } from '../../../api/types';
-import { Chip, MemberName } from '../../../components/Bits';
+import { Chip, CountUp, MemberName } from '../../../components/Bits';
 import { IconClock, IconLock, IconRefresh } from '../../../components/Icons';
 import { ErrorState, Loading } from '../../../components/States';
 import { useAsync } from '../../../hooks/useAsync';
@@ -26,8 +26,9 @@ function MealBlock({ meal, data }: { meal: Meal; data: HeadcountMeal }) {
           </Chip>
         )}
       </div>
-      <p className="hc-meal__num num" aria-label={`${data.in} plates`}>
-        {data.in}
+      <p className="hc-meal__num num">
+        <CountUp value={data.in} fromZero />
+        <span className="visually-hidden"> plates</span>
       </p>
       <p className="small ink-2">
         plates · <strong>{data.out}</strong> out of {data.total}

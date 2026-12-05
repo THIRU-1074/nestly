@@ -149,6 +149,31 @@ export const IconCheck = (p: IconProps) => (
     <path d="m5 12 5 5 9-10" />
   </Svg>
 );
+/** A check whose stroke draws itself in (see .icon--draw in motion.css). */
+export const IconCheckDraw = (p: IconProps) => (
+  <Svg {...p} className={`icon--draw ${p.className ?? ''}`}>
+    <path d="m5 12 5 5 9-10" pathLength={1} />
+  </Svg>
+);
+export const IconEye = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+);
+export const IconEyeOff = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10.6 5.6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4M6.6 6.6C3.9 8.3 2.5 12 2.5 12S6 18.5 12 18.5c1.9 0 3.5-.6 4.9-1.5" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" />
+  </Svg>
+);
+/** A plate seen from above: a meal marked IN. */
+export const IconPlate = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="4.5" />
+  </Svg>
+);
 export const IconClose = (p: IconProps) => (
   <Svg {...p}>
     <path d="M6 6l12 12M18 6 6 18" />

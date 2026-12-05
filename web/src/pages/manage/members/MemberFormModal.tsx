@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { membersApi, type UpdateMemberReq } from '../../../api/members';
 import type { CreateMemberReq, CreateMemberRes, Me, MemberAdmin, Room } from '../../../api/types';
 import { SelectField, TextArea, TextField } from '../../../components/Field';
+import { BusyLabel } from '../../../components/Bits';
 import { Modal } from '../../../components/Modal';
 import { useToast } from '../../../components/Toasts';
 import { money } from '../../../lib/format';
@@ -154,7 +155,7 @@ export function MemberFormModal({
             Cancel
           </button>
           <button type="submit" form="member-form" className="btn btn--primary" disabled={busy}>
-            {busy ? 'Saving…' : editing ? 'Save changes' : 'Add and get invite code'}
+            <BusyLabel busy={busy}>{editing ? 'Save changes' : 'Add and get invite code'}</BusyLabel>
           </button>
         </>
       }

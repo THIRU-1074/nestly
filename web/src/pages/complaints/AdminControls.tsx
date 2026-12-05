@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { complaintsApi } from '../../api/complaints';
 import { membersApi } from '../../api/members';
 import type { Complaint, ComplaintDetail, ComplaintStatus } from '../../api/types';
-import { Card } from '../../components/Bits';
+import { BusyLabel, Card } from '../../components/Bits';
 import { SelectField, TextField } from '../../components/Field';
 import { useAction } from '../../hooks/useAction';
 import { useAsync } from '../../hooks/useAsync';
@@ -39,13 +39,15 @@ export function AdminControls({
     [],
   );
   const { busy, run } = useAction();
+  // Its own action so the status button's spinner and check reflect only status changes.
+  const statusAction = useAction();
   const options = nextStatuses(complaint.status);
   const [status, setStatus] = useState<ComplaintStatus | ''>('');
   const [note, setNote] = useState('');
 
   const changeStatus = async () => {
     if (!status) return;
-    const out = await run(() => complaintsApi.setStatus(complaint.id, status, note.trim() || undefined), `Moved to ${enumLabel(status)}`);
+    const out = await statusAction.run(() => complaintsApi.setStatus(complaint.id, status, note.trim() || undefined), `Moved to ${enumLabel(status)}`);
     if (out) {
       onDetail(out);
       setStatus('');
@@ -97,8 +99,10 @@ export function AdminControls({
                 placeholder={status === 'RESOLVED' ? 'Plumber replaced the tap washer' : ''}
               />
             )}
-            <button type="button" className="btn btn--primary" disabled={!status || busy} onClick={() => void changeStatus()}>
-              Update status
+            <button type="button" className="btn btn--primary" disabled={!status || busy || statusAction.busy} onClick={() => void changeStatus()}>
+              <BusyLabel busy={statusAction.busy} done={statusAction.done}>
+                Update status
+              </BusyLabel>
             </button>
           </div>
         ) : (

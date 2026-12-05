@@ -55,7 +55,9 @@ export function BadgeProvider({ role, children }: { role: Role; children: ReactN
   }, [role, tick]);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
-  const set = useCallback((key: BadgeKey, value: number) => setCounts((c) => ({ ...c, [key]: value })), []);
+  // Keep the same object when nothing changes: callers set this from effects that depend on the
+  // context value, so a fresh object every time would re-render them in an endless loop.
+  const set = useCallback((key: BadgeKey, value: number) => setCounts((c) => (c[key] === value ? c : { ...c, [key]: value })), []);
   const value = useMemo(() => ({ counts, refresh, set }), [counts, refresh, set]);
   return <BadgeContext.Provider value={value}>{children}</BadgeContext.Provider>;
 }

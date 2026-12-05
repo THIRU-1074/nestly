@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { menuApi } from '../../api/menu';
 import type { Meal } from '../../api/types';
-import { Card } from '../../components/Bits';
+import { BusyLabel, Card } from '../../components/Bits';
 import { SelectField, TextArea, TextField } from '../../components/Field';
 import { IconStar } from '../../components/Icons';
 import { AsyncView, EmptyState } from '../../components/States';
@@ -23,7 +23,7 @@ function latestMeal(): Meal {
 
 export function FeedbackPanel() {
   const mine = useAsync(() => menuApi.myFeedback(), []);
-  const { busy, run } = useAction();
+  const { busy, done, run } = useAction();
   const todayIso = today();
   const [date, setDate] = useState(todayIso);
   const [meal, setMeal] = useState<Meal>(latestMeal());
@@ -72,7 +72,9 @@ export function FeedbackPanel() {
             </p>
           )}
           <button type="submit" className="btn btn--primary" disabled={busy}>
-            {busy ? 'Sending…' : 'Send feedback'}
+            <BusyLabel busy={busy} done={done}>
+              Send feedback
+            </BusyLabel>
           </button>
         </form>
       </Card>

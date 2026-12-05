@@ -1,11 +1,11 @@
 // Menu polls with live percentages. Votes can change while a poll is open. The list refreshes
 // every 20 seconds while visible so results stay current.
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import { menuApi } from '../../api/menu';
 import type { Poll } from '../../api/types';
-import { Card, StatusChip } from '../../components/Bits';
-import { IconCheck, IconList } from '../../components/Icons';
+import { Card, CountUp, StatusChip } from '../../components/Bits';
+import { IconCheck, IconCheckDraw, IconList } from '../../components/Icons';
 import { AsyncView, EmptyState } from '../../components/States';
 import { useToast } from '../../components/Toasts';
 import { useAsync } from '../../hooks/useAsync';
@@ -33,6 +33,8 @@ function PollCard({ poll, onPoll }: { poll: Poll; onPoll: (p: Poll) => void }) {
   };
 
   const leader = Math.max(0, ...poll.options.map((o) => o.votes));
+  // Only a vote cast here draws its check; the vote you had when the page loaded just shows.
+  const loadedVote = useRef(poll.myVote);
 
   return (
     <Card
@@ -54,12 +56,14 @@ function PollCard({ poll, onPoll }: { poll: Poll; onPoll: (p: Poll) => void }) {
               disabled={!open}
               onClick={() => void vote(o.id)}
             >
-              <span className="poll-option__fill" style={{ width: `${p}%` }} aria-hidden="true" />
+              <span className="poll-option__fill" style={{ transform: `scaleX(${p / 100})` }} aria-hidden="true" />
               <span className="poll-option__label">
-                {mine && <IconCheck size={16} />}
+                {mine && (o.id === loadedVote.current ? <IconCheck size={16} /> : <IconCheckDraw size={16} />)}
                 {o.label}
               </span>
-              <span className="poll-option__pct num">{p}%</span>
+              <span className="poll-option__pct num">
+                <CountUp value={p} format={(n) => `${n}%`} />
+              </span>
             </button>
           );
         })}

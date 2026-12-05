@@ -13,11 +13,14 @@
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s, transform 0.05s;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.97);
 }
 
 .btn:disabled {
@@ -89,11 +92,18 @@
   background: transparent;
   color: var(--ink-2);
   text-decoration: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .icon-btn:hover {
   background: var(--surface-2);
   color: var(--ink);
+}
+
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.92);
 }
 
 .icon-btn--sm {
@@ -179,6 +189,54 @@
   border-color: var(--bad);
 }
 
+/* Member IDs read in capitals while typed (the value is normalised on submit). */
+.field--caps .input {
+  text-transform: uppercase;
+}
+
+/* Password with a show/hide toggle inside the input. */
+.password {
+  position: relative;
+}
+
+.password__input {
+  padding-right: 48px;
+}
+
+.password__toggle {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+
+.field__caps {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--warn);
+}
+
+.field__caps:empty {
+  display: none;
+}
+
+/* A form-level error (wrong credentials, server problems). */
+.form-error {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.form-error .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
 .input--area {
   min-height: 96px;
   resize: vertical;
@@ -229,7 +287,7 @@
   margin: 0;
   border-radius: var(--radius-pill);
   background: var(--surface-3);
-  transition: background 0.15s;
+  transition: background-color var(--dur-fast) var(--ease-out);
   cursor: pointer;
   flex: none;
 }
@@ -243,7 +301,7 @@
   border-radius: 50%;
   background: #fff;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.15s;
+  transition: transform var(--dur-base) var(--ease-spring);
 }
 
 .switch input:checked {
@@ -741,10 +799,14 @@
   }
 }
 
+/* Reduced motion: skeletons hold still; the spinner fades gently instead of turning. */
 @media (prefers-reduced-motion: reduce) {
-  .skeleton,
+  .skeleton {
+    animation: none;
+  }
+
   .spinner {
-    animation-duration: 3s;
+    animation: spinner-fade 1.6s ease-in-out infinite;
   }
 }
 
@@ -781,7 +843,7 @@
   color: var(--bg);
   box-shadow: var(--shadow-lg);
   pointer-events: auto;
-  animation: toast-in 0.2s ease-out;
+  /* Enter / exit / timer animations live in motion.css. */
 }
 
 .toast__icon {
@@ -812,13 +874,6 @@
 .toast .icon-btn:hover {
   background: transparent;
   opacity: 1;
-}
-
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 
 /* ---------- modal ---------- */
@@ -907,7 +962,7 @@
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 0.3s ease;
+  transition: width var(--dur-slow) var(--ease-out);
 }
 
 .stars {

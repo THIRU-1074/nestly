@@ -1,5 +1,5 @@
 import { mealsApi } from '../../../api/meals';
-import { Card, StatTile } from '../../../components/Bits';
+import { Card, CountUp, StatTile } from '../../../components/Bits';
 import { IconLeaf } from '../../../components/Icons';
 import { AsyncView } from '../../../components/States';
 import { useAsync } from '../../../hooks/useAsync';
@@ -22,8 +22,8 @@ export function SavingsPanel() {
           return (
             <div className="stack">
               <div className="tiles">
-                <StatTile label={`Plates skipped (${s.days} days)`} value={num(s.platesSkipped)} tone="good" />
-                <StatTile label="Estimated savings" value={money(s.estimatedSavings)} tone="accent" />
+                <StatTile label={`Plates skipped (${s.days} days)`} value={<CountUp value={s.platesSkipped} format={num} fromZero />} tone="good" />
+                <StatTile label="Estimated savings" value={<CountUp value={s.estimatedSavings} format={money} fromZero />} tone="accent" />
               </div>
               <ul className="savings-bars">
                 {MEALS.map((m) => (

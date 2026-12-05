@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { tournamentsApi } from '../../api/tournaments';
 import type { Tournament } from '../../api/types';
 import { TextArea, TextField } from '../../components/Field';
+import { BusyLabel } from '../../components/Bits';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toasts';
 import { instantToLocal, localToInstant } from '../../lib/dates';
@@ -88,7 +89,7 @@ export function NewTournamentModal({ open, onClose, onCreated }: { open: boolean
             Cancel
           </button>
           <button type="submit" form="tournament-form" className="btn btn--primary" disabled={busy}>
-            {busy ? 'Creating…' : 'Create'}
+            <BusyLabel busy={busy}>Create</BusyLabel>
           </button>
         </>
       }

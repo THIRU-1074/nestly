@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { Me } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
-import { CopyButton } from '../../components/Bits';
-import { TextField } from '../../components/Field';
-import { IconCheck } from '../../components/Icons';
+import { BusyLabel, CopyButton } from '../../components/Bits';
+import { PasswordField, TextField } from '../../components/Field';
+import { IconAlert, IconCheckDraw } from '../../components/Icons';
 import { useTitle } from '../../hooks/useTitle';
 import { fieldErrorsOf } from './deviceError';
 import { PublicShell } from './PublicShell';
@@ -72,15 +72,15 @@ export default function SignupPage() {
   if (created) {
     const code = created.memberCode || `${form.pgCode}-0001`;
     return (
-      <main className="fullpage">
+      <main className="fullpage public-theme">
         <div className="fullpage__card">
           <span className="fullpage__icon" aria-hidden="true">
-            <IconCheck size={40} />
+            <IconCheckDraw size={40} />
           </span>
           <h1 className="fullpage__title">{created.pg?.name ?? form.pgName} is on Nestly</h1>
-          <div className="copy-box" style={{ width: '100%' }}>
-            <p className="strong">Your login ID is</p>
-            <p className="copy-box__value">{code}</p>
+          <div className="login-code">
+            <p className="login-code__label">Your login ID is</p>
+            <p className="login-code__value mono">{code}</p>
             <CopyButton text={code} label="Copy login ID" />
           </div>
           <p className="ink-2">
@@ -96,7 +96,7 @@ export default function SignupPage() {
   }
 
   return (
-    <PublicShell>
+    <PublicShell entrance>
       <div>
         <h1>Start your PG on Nestly</h1>
         <p className="muted">Set up your PG in a minute. You become its owner and can add managers, kitchen staff and residents.</p>
@@ -120,9 +120,8 @@ export default function SignupPage() {
           <TextField label="Phone" type="tel" autoComplete="tel" value={form.ownerPhone} onChange={set('ownerPhone')} placeholder="+91 98765 43210" error={errors.ownerPhone} required />
           <TextField label="Email (optional)" type="email" autoComplete="email" value={form.ownerEmail} onChange={set('ownerEmail')} error={errors.ownerEmail} />
         </div>
-        <TextField
+        <PasswordField
           label="Password"
-          type="password"
           autoComplete="new-password"
           value={form.password}
           onChange={set('password')}
@@ -131,12 +130,13 @@ export default function SignupPage() {
           required
         />
         {error && (
-          <p className="field__error" role="alert">
-            {error}
+          <p className="form-error" role="alert">
+            <IconAlert size={18} />
+            <span>{error}</span>
           </p>
         )}
         <button type="submit" className="btn btn--primary btn--lg btn--block" disabled={busy}>
-          {busy ? 'Creating your PG…' : 'Create my PG'}
+          <BusyLabel busy={busy}>Create my PG</BusyLabel>
         </button>
       </form>
       <p className="public__alt">

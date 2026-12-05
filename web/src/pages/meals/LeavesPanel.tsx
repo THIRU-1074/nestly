@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { mealsApi } from '../../api/meals';
 import type { Leave } from '../../api/types';
-import { Card } from '../../components/Bits';
+import { BusyLabel, Card } from '../../components/Bits';
 import { TextField } from '../../components/Field';
 import { IconCalendar, IconTrash } from '../../components/Icons';
 import { ConfirmDialog } from '../../components/Modal';
@@ -14,7 +14,7 @@ import { formatDate } from '../../lib/format';
 
 export function LeavesPanel({ onChanged }: { onChanged: () => void }) {
   const leaves = useAsync(() => mealsApi.leaves(), []);
-  const { busy, run } = useAction();
+  const { busy, done, run } = useAction();
   const todayIso = today();
   const [from, setFrom] = useState(addDays(todayIso, 1));
   const [to, setTo] = useState(addDays(todayIso, 2));
@@ -60,7 +60,9 @@ export function LeavesPanel({ onChanged }: { onChanged: () => void }) {
           <TextField label="Reason (optional)" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Going home for Pongal" />
           <div className="row row--end">
             <button type="submit" className="btn btn--primary" disabled={busy}>
-              {busy ? 'Saving…' : 'Add leave'}
+              <BusyLabel busy={busy} done={done}>
+                Add leave
+              </BusyLabel>
             </button>
           </div>
         </form>

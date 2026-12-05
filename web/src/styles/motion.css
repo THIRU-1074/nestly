@@ -1,0 +1,692 @@
+/* Motion layer. Motion answers what the user did and shows what changed; nothing decorative
+   plays on load. Only transform and opacity animate (plus a stroke draw on tiny SVG checks).
+   Durations and easings come from tokens.css, which zeroes the durations under
+   prefers-reduced-motion; the block at the end switches off what tokens cannot reach. */
+
+/* ---------- route changes (view transitions) ---------- */
+/* Only the main content area is captured, so the shell and nav stay live and in place. */
+:root {
+  view-transition-name: none;
+}
+
+.content {
+  view-transition-name: page;
+}
+
+::view-transition {
+  /* Never block taps while the crossfade runs. */
+  pointer-events: none;
+}
+
+/* Phones: keep the content snapshot from painting over the sticky top bar and the tab bar. */
+@media (max-width: 899px) {
+  ::view-transition {
+    clip-path: inset(var(--topbar-h) 0 calc(var(--tabbar-h) + env(safe-area-inset-bottom)) 0);
+  }
+}
+
+::view-transition-group(page) {
+  animation: none;
+}
+
+::view-transition-old(page) {
+  animation: vt-out var(--dur-fast) var(--ease-in) both;
+}
+
+::view-transition-new(page) {
+  animation: vt-in var(--dur-base) var(--ease-out) both;
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ---------- nav indicators (positioned by useSlidingIndicator) ---------- */
+.nav__pill,
+.tabbar__pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  background: var(--accent-soft);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out);
+}
+
+.nav__pill {
+  display: none;
+  border-radius: var(--radius-sm);
+}
+
+.tabbar__pill {
+  border-radius: var(--radius-pill);
+}
+
+.tabbar__link {
+  position: relative;
+  z-index: 1;
+}
+
+.tabbar__link.active .tabbar__icon {
+  background: transparent;
+}
+
+@media (min-width: 900px) {
+  .nav {
+    position: relative;
+  }
+
+  .nav__pill {
+    display: block;
+  }
+
+  .nav__section {
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav__link.active,
+  .nav__link.active:hover {
+    background: transparent;
+  }
+}
+
+/* ---------- buttons ---------- */
+/* Async button content: label, spinner and check share one grid cell, so the width holds. */
+.busy-label {
+  display: inline-grid;
+  place-items: center;
+}
+
+.busy-label > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+
+.busy-label__text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.busy-label__spin,
+.busy-label__done {
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.busy-label__spin::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite paused;
+}
+
+.busy-label.is-busy .busy-label__text,
+.busy-label.is-done .busy-label__text {
+  opacity: 0;
+  transform: scale(0.9);
+}
+
+.busy-label.is-busy .busy-label__spin {
+  opacity: 1;
+  transform: none;
+}
+
+.busy-label.is-busy .busy-label__spin::before {
+  animation-play-state: running;
+}
+
+.busy-label.is-done .busy-label__done {
+  opacity: 1;
+  transform: none;
+  transition-timing-function: var(--ease-spring);
+}
+
+/* A check that draws itself (IconCheckDraw; copy buttons, polls, saved buttons). */
+.icon--draw path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-check var(--dur-slow) var(--ease-out) 40ms forwards;
+}
+
+@keyframes draw-check {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.copy-icon {
+  display: grid;
+  place-items: center;
+}
+
+/* ---------- meal toggle: "1 plate saved" ---------- */
+.meal-cell__saved {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: calc(100% - 6px);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--good);
+  border: 1px solid color-mix(in srgb, var(--good) 35%, transparent);
+  box-shadow: var(--shadow-sm);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: plate-saved 1100ms var(--ease-out) forwards;
+}
+
+@keyframes plate-saved {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.85);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -6px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -16px);
+  }
+}
+
+/* ---------- badges ---------- */
+.tabbar__dot,
+.badge {
+  /* JS pops these with a scale; keep it from shifting neighbours. */
+  transform-origin: center;
+}
+
+/* ---------- modal ---------- */
+.modal[open] {
+  animation: modal-in var(--dur-base) var(--ease-out);
+}
+
+.modal[open]::backdrop {
+  animation: backdrop-in var(--dur-base) var(--ease-out);
+}
+
+.modal.is-closing {
+  animation: modal-out var(--dur-fast) var(--ease-in) forwards;
+  pointer-events: none;
+}
+
+.modal.is-closing::backdrop {
+  animation: backdrop-out var(--dur-base) var(--ease-in) forwards;
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes modal-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Phones: a bottom sheet that slides up. */
+@media (max-width: 599px) {
+  .modal,
+  .modal--wide {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 24px);
+    margin: auto 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .modal__inner {
+    max-height: calc(100dvh - 24px - env(safe-area-inset-bottom));
+  }
+
+  .modal[open] {
+    animation: sheet-in var(--dur-slow) var(--ease-out);
+  }
+
+  .modal.is-closing {
+    animation: sheet-out var(--dur-base) var(--ease-in) forwards;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* ---------- toasts ---------- */
+.toast {
+  position: relative;
+  overflow: hidden;
+  animation: toast-in var(--dur-base) var(--ease-out);
+}
+
+.toast.is-leaving {
+  animation: toast-out var(--dur-base) var(--ease-in) forwards;
+  pointer-events: none;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+/* Time left. Its animation is also the dismissal timer (see Toasts.tsx), so it always runs;
+   under reduced motion it is only hidden. */
+.toast__timer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.35;
+  transform-origin: left center;
+  animation-name: toast-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.toast--success .toast__timer {
+  background: #4ade80;
+  opacity: 0.7;
+}
+
+.toast--error .toast__timer {
+  background: #f87171;
+  opacity: 0.7;
+}
+
+.toast:hover .toast__timer,
+.toast:focus-within .toast__timer,
+.toast.is-leaving .toast__timer {
+  animation-play-state: paused;
+}
+
+@keyframes toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* ---------- polls ---------- */
+.poll-option__fill {
+  width: 100%;
+  transform-origin: left center;
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+/* ---------- chat: only newly arriving messages slide in from their side ---------- */
+.convo__scroll {
+  overflow-x: hidden;
+}
+
+.msg--new {
+  animation: msg-in var(--dur-base) var(--ease-out) both;
+}
+
+.msg--mine.msg--new {
+  animation-name: msg-in-mine;
+}
+
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+@keyframes msg-in-mine {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+/* ---------- complaints timeline ---------- */
+.timeline__item--fresh-status {
+  position: relative;
+  isolation: isolate;
+}
+
+.timeline__item--fresh-status::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -6px -8px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  opacity: 0;
+  animation: fresh-glow 1600ms var(--ease-out);
+}
+
+.timeline__item--fresh-status .timeline__dot {
+  animation: dot-pop var(--dur-slow) var(--ease-spring);
+}
+
+.timeline__item--fresh {
+  animation: fade-in var(--dur-base) var(--ease-out) both;
+}
+
+@keyframes fresh-glow {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes dot-pop {
+  from {
+    transform: scale(0.3);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- tournament bracket ---------- */
+.match__player {
+  position: relative;
+}
+
+.match__player.is-just-won,
+.match__player.is-just-filled {
+  isolation: isolate;
+}
+
+.match__player.is-just-won::after,
+.match__player.is-just-filled::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+
+.match__player.is-just-won::after {
+  background: var(--good);
+  animation: slot-flash 900ms var(--ease-out) forwards;
+}
+
+.match__player.is-just-won .icon {
+  animation: dot-pop var(--dur-slow) var(--ease-spring);
+}
+
+.match__player.is-just-filled::after {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  animation: slot-glow 1200ms var(--ease-out) forwards;
+}
+
+@keyframes slot-flash {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes slot-glow {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---------- booking timeline ---------- */
+.timeline__bar {
+  transform-origin: left center;
+}
+
+/* ---------- the one ambient element: device waiting for approval ---------- */
+.fullpage__icon--waiting {
+  position: relative;
+  isolation: isolate;
+}
+
+.fullpage__icon--waiting::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  animation: breathe 3.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+/* ---------- login / signup: one staggered entrance (brand, heading, form) ---------- */
+.public--enter .public__hero > *,
+.public--enter .public__card > * {
+  animation: rise var(--dur-slow) var(--ease-out) both;
+}
+
+.public--enter .public__card > :first-child {
+  animation-delay: 90ms;
+}
+
+.public--enter .public__card > :nth-child(n + 2) {
+  animation-delay: 180ms;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* The PG building's windows light up one by one during the entrance (~1.2 s in all), in the
+   scattered order PublicShell gives each window as --n. */
+.public--enter .pg-building__lit {
+  animation: window-on 200ms var(--ease-out) both;
+  animation-delay: calc(250ms + var(--n) * 60ms);
+}
+
+/* Afterwards one window flickers briefly, once every 7 seconds. */
+.pg-building__lit.is-flicker {
+  animation: window-flicker 7s linear 2.5s infinite;
+}
+
+.public--enter .pg-building__lit.is-flicker {
+  animation:
+    window-on 200ms var(--ease-out) calc(250ms + var(--n) * 60ms) both,
+    window-flicker 7s linear 2.5s infinite;
+}
+
+@keyframes window-on {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes window-flicker {
+  0%,
+  90% {
+    opacity: 1;
+  }
+  91% {
+    opacity: 0.15;
+  }
+  92.5% {
+    opacity: 1;
+  }
+  94% {
+    opacity: 0.35;
+  }
+  95.5%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Signup result: a short marigold glow around the new login ID. */
+.login-code::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 2px #f5a524,
+    0 0 32px 6px rgb(245 165 36 / 0.45);
+  opacity: 0;
+  animation: code-glow 1600ms var(--ease-out) 150ms;
+}
+
+@keyframes code-glow {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---------- reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  .nav__pill,
+  .tabbar__pill {
+    transition: none;
+  }
+
+  /* Infinite or delayed animations that zeroed durations do not neutralise. */
+  .fullpage__icon--waiting::before,
+  .public--enter .public__hero > *,
+  .public--enter .public__card > *,
+  .login-code::before {
+    animation: none;
+  }
+
+  /* The building is simply lit. */
+  .pg-building__lit,
+  .public--enter .pg-building__lit,
+  .public--enter .pg-building__lit.is-flicker {
+    animation: none;
+    opacity: 1;
+  }
+
+  /* Functional loading indicators: a gentle fade instead of spinning. */
+  .busy-label__spin::before {
+    animation: spinner-fade 1.6s ease-in-out infinite paused;
+    border-right-color: currentColor;
+  }
+
+  .busy-label.is-busy .busy-label__spin::before {
+    animation-play-state: running;
+  }
+
+  .toast__timer {
+    visibility: hidden;
+  }
+}
+
+@keyframes spinner-fade {
+  50% {
+    opacity: 0.35;
+  }
+}

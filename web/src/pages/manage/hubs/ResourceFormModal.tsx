@@ -3,6 +3,7 @@ import { ApiError } from '../../../api/client';
 import { hubsApi } from '../../../api/hubs';
 import type { Hub, HubResource } from '../../../api/types';
 import { TextArea, TextField } from '../../../components/Field';
+import { BusyLabel } from '../../../components/Bits';
 import { Modal } from '../../../components/Modal';
 import { useToast } from '../../../components/Toasts';
 
@@ -88,7 +89,7 @@ export function ResourceFormModal({
             Cancel
           </button>
           <button type="submit" form="resource-form" className="btn btn--primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+            <BusyLabel busy={busy}>Save</BusyLabel>
           </button>
         </>
       }

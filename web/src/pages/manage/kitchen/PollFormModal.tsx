@@ -3,6 +3,7 @@ import { menuApi } from '../../../api/menu';
 import type { Poll } from '../../../api/types';
 import { TextField } from '../../../components/Field';
 import { IconClose, IconPlus } from '../../../components/Icons';
+import { BusyLabel } from '../../../components/Bits';
 import { Modal } from '../../../components/Modal';
 import { useToast } from '../../../components/Toasts';
 import { addDays, instantToLocal, localToInstant, today } from '../../../lib/dates';
@@ -56,7 +57,7 @@ export function PollFormModal({ onClose, onCreated }: { onClose: () => void; onC
             Cancel
           </button>
           <button type="submit" form="poll-form" className="btn btn--primary" disabled={busy}>
-            {busy ? 'Creating…' : 'Start poll'}
+            <BusyLabel busy={busy}>Start poll</BusyLabel>
           </button>
         </>
       }

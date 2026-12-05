@@ -1,6 +1,7 @@
 // Per-PG theming: the PG's accent colour drives --accent; --on-accent picks readable text.
 
-export const DEFAULT_ACCENT = '#0F766E';
+/** Used only when a PG has no accent of its own: Nestly's indigo (matches tokens.css). */
+export const DEFAULT_ACCENT = '#343A86';
 
 function luminance(hex: string): number {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex);

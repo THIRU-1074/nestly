@@ -426,7 +426,7 @@
   font-weight: 700;
   color: var(--accent-text);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .match__player.is-pickable:hover .match__pick,

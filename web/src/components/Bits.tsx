@@ -1,10 +1,11 @@
 // Small presentational pieces shared by many pages.
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { MemberPublic } from '../api/types';
 import { copyText } from '../lib/clipboard';
 import { enumLabel, initials } from '../lib/format';
-import { IconCheck, IconChevronLeft, IconCopy } from './Icons';
+import { animate, DUR, EASE_OUT, useCountUp, usePopOnIncrease } from '../lib/motion';
+import { IconCheckDraw, IconChevronLeft, IconCopy } from './Icons';
 import { useToast } from './Toasts';
 
 export type Tone = 'neutral' | 'accent' | 'good' | 'warn' | 'bad' | 'info';
@@ -41,9 +42,51 @@ const STATUS_TONE: Record<string, Tone> = {
   HIGH: 'bad',
 };
 
-/** A chip coloured by a well-known status value. */
+/** A chip coloured by a well-known status value. When the status changes, the new chip fades in over the old. */
 export function StatusChip({ status }: { status: string }) {
-  return <Chip tone={STATUS_TONE[status] ?? 'neutral'}>{enumLabel(status)}</Chip>;
+  const ref = useRef<HTMLSpanElement>(null);
+  const prev = useRef(status);
+  useLayoutEffect(() => {
+    if (prev.current === status) return;
+    prev.current = status;
+    animate(ref.current, [{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }], { duration: DUR.base, easing: EASE_OUT });
+  }, [status]);
+  return (
+    <span ref={ref} className={`chip chip--${STATUS_TONE[status] ?? 'neutral'}`}>
+      {enumLabel(status)}
+    </span>
+  );
+}
+
+/**
+ * A number that counts to its value (~400 ms) when it changes. Screen readers get the final
+ * value only. `fromZero` also counts up the first time it appears.
+ */
+export function CountUp({ value, format = String, fromZero }: { value: number; format?: (n: number) => string; fromZero?: boolean }) {
+  const shown = useCountUp(value, { fromZero });
+  return (
+    <>
+      <span aria-hidden="true">{format(shown)}</span>
+      <span className="visually-hidden">{format(value)}</span>
+    </>
+  );
+}
+
+/**
+ * Button content for async actions: the label swaps to a spinner while busy and to a
+ * self-drawing check for a moment after success. The label keeps the button's width.
+ */
+export function BusyLabel({ busy, done, children }: { busy: boolean; done?: boolean; children: ReactNode }) {
+  const state = busy ? 'busy' : done ? 'done' : 'idle';
+  return (
+    <span className={`busy-label is-${state}`}>
+      <span className="busy-label__text">{children}</span>
+      <span className="busy-label__spin" aria-hidden="true" />
+      <span className="busy-label__done" aria-hidden="true">
+        {state === 'done' && <IconCheckDraw size={18} />}
+      </span>
+    </span>
+  );
 }
 
 export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
@@ -83,7 +126,9 @@ export function CopyButton({ text, label = 'Copy', className }: { text: string; 
       }}
       aria-label={`${label}: ${text}`}
     >
-      {done ? <IconCheck size={16} /> : <IconCopy size={16} />}
+      <span className="copy-icon" aria-hidden="true">
+        {done ? <IconCheckDraw size={16} /> : <IconCopy size={16} />}
+      </span>
       {done ? 'Copied' : label}
     </button>
   );
@@ -182,10 +227,12 @@ export function Tabs<T extends string>({
   );
 }
 
+/** A red count badge; it pops when the count goes up. */
 export function Badge({ count, label }: { count: number; label?: string }) {
+  const ref = usePopOnIncrease<HTMLSpanElement>(count);
   if (!count) return null;
   return (
-    <span className="badge" aria-label={label ?? `${count} new`}>
+    <span ref={ref} className="badge" aria-label={label ?? `${count} new`}>
       {count > 99 ? '99+' : count}
     </span>
   );

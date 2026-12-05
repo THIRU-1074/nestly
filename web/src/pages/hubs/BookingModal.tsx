@@ -5,6 +5,7 @@ import { ApiError } from '../../api/client';
 import { hubsApi } from '../../api/hubs';
 import type { Hub, HubBooking, HubResource } from '../../api/types';
 import { SelectField, TextField } from '../../components/Field';
+import { BusyLabel } from '../../components/Bits';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toasts';
 import { nowClock, today } from '../../lib/dates';
@@ -117,7 +118,7 @@ export function BookingModal({
             Cancel
           </button>
           <button type="submit" form="booking-form" className="btn btn--primary" disabled={busy || !resourceId}>
-            {busy ? 'Booking…' : 'Book'}
+            <BusyLabel busy={busy}>Book</BusyLabel>
           </button>
         </>
       }

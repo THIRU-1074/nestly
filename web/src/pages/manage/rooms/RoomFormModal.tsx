@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { roomsApi } from '../../../api/rooms';
 import type { Room, RoomReq } from '../../../api/types';
 import { SelectField, TextField } from '../../../components/Field';
+import { BusyLabel } from '../../../components/Bits';
 import { Modal } from '../../../components/Modal';
 import { useToast } from '../../../components/Toasts';
 import { fieldErrors, parseRupees } from '../shared';
@@ -77,7 +78,7 @@ export function RoomFormModal({ room, onClose, onSaved }: { room: Room | null; o
             Cancel
           </button>
           <button type="submit" form="room-form" className="btn btn--primary" disabled={busy}>
-            {busy ? 'Saving…' : room ? 'Save room' : 'Add room'}
+            <BusyLabel busy={busy}>{room ? 'Save room' : 'Add room'}</BusyLabel>
           </button>
         </>
       }

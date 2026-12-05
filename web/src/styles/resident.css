@@ -118,10 +118,14 @@
   font-weight: 750;
   font-size: 14px;
   letter-spacing: 0.04em;
-  transition: background 0.15s, border-color 0.15s, transform 0.05s;
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
-.meal-cell:active:not(:disabled) {
+.meal-cell:active:not(:disabled):not([aria-disabled='true']) {
   transform: scale(0.97);
 }
 
@@ -563,7 +567,7 @@ input[type='file']:focus-visible + .proof-drop,
   inset: 0 auto 0 0;
   z-index: -1;
   background: var(--accent-soft);
-  transition: width 0.35s ease;
+  /* Width and its transform transition are set in motion.css (scaleX, not width). */
 }
 
 .poll-option--mine {

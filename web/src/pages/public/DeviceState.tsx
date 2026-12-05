@@ -19,9 +19,9 @@ export function DeviceState({
   const label = deviceLabel();
   const pending = problem.kind === 'pending';
   return (
-    <main className="fullpage">
+    <main className="fullpage public-theme">
       <div className="fullpage__card" role="status" aria-live="polite">
-        <span className={`fullpage__icon ${pending ? '' : 'fullpage__icon--bad'}`} aria-hidden="true">
+        <span className={`fullpage__icon ${pending ? 'fullpage__icon--waiting' : 'fullpage__icon--bad'}`} aria-hidden="true">
           {pending ? <IconPhone size={40} /> : <IconAlert size={40} />}
         </span>
         <h1 className="fullpage__title">{pending ? 'This device is waiting for approval' : 'This device was not approved'}</h1>

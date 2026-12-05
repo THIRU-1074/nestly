@@ -5,7 +5,8 @@ import { membersApi } from '../../../api/members';
 import { settingsApi } from '../../../api/settings';
 import type { PgSettings } from '../../../api/types';
 import { useAuth } from '../../../auth/AuthContext';
-import { Card } from '../../../components/Bits';
+import { BusyLabel, Card } from '../../../components/Bits';
+import { useDoneFlash } from '../../../hooks/useAction';
 import { TextArea, TextField } from '../../../components/Field';
 import { useToast } from '../../../components/Toasts';
 import { fieldErrors } from '../shared';
@@ -29,6 +30,7 @@ export function SettingsForm({ initial, onSaved }: { initial: PgSettings; onSave
   const [s, setS] = useState<PgSettings>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [done, flashDone] = useDoneFlash();
   const dirty = JSON.stringify(s) !== JSON.stringify(initial);
 
   const text = (k: keyof PgSettings) => (e: { target: { value: string } }) => setS((prev) => ({ ...prev, [k]: e.target.value }));
@@ -48,6 +50,7 @@ export function SettingsForm({ initial, onSaved }: { initial: PgSettings; onSave
       const saved = await settingsApi.save({ ...s, name: s.name.trim(), upiId: s.upiId.trim(), accent: s.accent.toUpperCase() });
       onSaved(saved);
       toast.show('Settings saved', 'success');
+      flashDone();
       try {
         setMe(await membersApi.me());
       } catch {
@@ -176,7 +179,9 @@ export function SettingsForm({ initial, onSaved }: { initial: PgSettings; onSave
             Discard
           </button>
           <button type="submit" className="btn btn--primary" disabled={!dirty || busy}>
-            {busy ? 'Saving…' : 'Save settings'}
+            <BusyLabel busy={busy} done={done}>
+              Save settings
+            </BusyLabel>
           </button>
         </div>
       </div>

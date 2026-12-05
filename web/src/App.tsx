@@ -6,6 +6,7 @@ import { RequireAuth, RequireRole } from './auth/Guards';
 import { Layout } from './components/Layout';
 import { Spinner } from './components/States';
 import { BadgeProvider } from './hooks/useBadges';
+import { useRouteTransition } from './hooks/useRouteTransition';
 import { homeFor } from './nav';
 import LoginPage from './pages/public/LoginPage';
 
@@ -85,11 +86,12 @@ function SignedInApp() {
 
 export function App() {
   const { status } = useAuth();
+  const location = useRouteTransition();
   if (status === 'booting') return <Boot />;
 
   return (
     <Suspense fallback={<Boot />}>
-      <Routes>
+      <Routes location={location}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/join" element={<JoinPage />} />
         <Route path="/signup" element={<SignupPage />} />
