@@ -21,11 +21,14 @@ final class LaneA {
         return t.deps().db().queryOne("SELECT pg_id FROM members WHERE member_code = ?", rs -> rs.getLong(1), code).orElseThrow();
     }
 
-    /** Inserts a proof/photo file owned by {@code code} (same as POST /api/files would). */
+    /** Inserts an encrypted proof/photo file owned by {@code code} (same as POST /api/files would). */
     static long file(TestApp t, String code) {
+        Map<String, Object> f = t.sealFile(PNG, t.pgPublicKey(code), t.memberPublicKey(code));
+        byte[] ct = (byte[]) f.get("ciphertext");
         return t.deps().db().insert(
-                        "INSERT INTO files (pg_id, uploaded_by, content_type, size, data, created_at) VALUES (?,?,?,?,?,?)",
-                        pgId(t, code), memberId(t, code), "image/png", PNG.length, PNG, t.deps().nowText())
+                        "INSERT INTO files (pg_id, uploaded_by, content_type, size, data, created_at, envelope) VALUES (?,?,?,?,?,?,?)",
+                        pgId(t, code), memberId(t, code), "application/vnd.nestly.sealed", ct.length, ct, t.deps().nowText(),
+                        f.get("envelope"))
                 .orElseThrow();
     }
 

@@ -6,6 +6,7 @@ import { useMe } from '../../auth/AuthContext';
 import { Card, MemberName, PageHeader, StatusChip } from '../../components/Bits';
 import { TextArea } from '../../components/Field';
 import { AuthImage } from '../../components/FileView';
+import { LockBadge } from '../../components/Lock';
 import { IconCheck, IconRefresh, IconSend } from '../../components/Icons';
 import { AsyncView } from '../../components/States';
 import { useAction } from '../../hooks/useAction';
@@ -98,7 +99,14 @@ export default function ComplaintDetailPage() {
                       <span className="chip">{categoryLabel(c.category)}</span>
                     </div>
                     <p className="pre-line">{c.description}</p>
-                    {c.photoFileId !== null && <AuthImage fileId={c.photoFileId} alt={`Photo for: ${c.title}`} className="complaint-photo" />}
+                    {c.photoFileId !== null && (
+                      <>
+                        <AuthImage fileId={c.photoFileId} alt={`Photo for: ${c.title}`} className="complaint-photo" />
+                        <p className="tiny muted">
+                          <LockBadge text="Encrypted photo" /> Only you and your PG’s owner and managers can open it.
+                        </p>
+                      </>
+                    )}
                     <dl className="kv">
                       <dt>Raised by</dt>
                       <dd>

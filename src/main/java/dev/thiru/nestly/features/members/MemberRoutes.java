@@ -2,8 +2,12 @@ package dev.thiru.nestly.features.members;
 
 import dev.thiru.nestly.core.Codes;
 import dev.thiru.nestly.core.Deps;
+import dev.thiru.nestly.crypto.E2e;
+import dev.thiru.nestly.crypto.E2e.KeyWrap;
+import dev.thiru.nestly.crypto.E2e.PasswordWrap;
 import dev.thiru.nestly.features.auth.Accounts;
 import dev.thiru.nestly.features.auth.Devices;
+import dev.thiru.nestly.features.keys.Keys;
 import dev.thiru.nestly.features.pg.Pgs;
 import dev.thiru.nestly.features.rooms.Rooms;
 import dev.thiru.nestly.web.ApiError;
@@ -17,28 +21,31 @@ import in.jolt.db.TxMode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
- * Members of a PG. PII (phone, email, address, ID proof) is returned only by the /manage routes
- * (owner/manager) and by /me/profile (the member's own record). GET /members returns
- * {@link dev.thiru.nestly.core.MemberPublic}, which has no PII fields at all.
+ * Members of a PG. PII (phone, email, address, emergency contact, ID proof) is encrypted in the
+ * browser and stored only as a sealed blob wrapped to the PG key and to the member's own key: the
+ * server can neither read nor validate it (format checks happen in the browser; the server keeps
+ * size limits) and refuses requests that carry plaintext PII fields. The sealed blob is returned
+ * only by the /manage routes (owner/manager) and by /me/profile (the member's own record). GET
+ * /members returns {@link dev.thiru.nestly.core.MemberPublic}, which has no PII at all.
  */
 public final class MemberRoutes {
-    private static final Pattern PHONE = Pattern.compile("[+0-9 ]{8,16}");
 
-    public record MemberPii(
-            String phone, String email, String homeAddress, String emergencyContact, String idProofType, String idProofNumber) {}
-
-    /** Mirrors MemberAdmin in types.ts. */
+    /**
+     * Mirrors MemberAdmin in types.ts. {@code pii} is the encrypted record (null when none was
+     * entered); {@code key} is the member's current public key (null before they first join), so an
+     * admin's browser can also wrap edited PII to the member.
+     */
     public record MemberAdmin(
             long id, String memberCode, String displayName, String role, String room, String fullName,
-            String status, int monthlyRent, String joinedOn, String deviceLabel, MemberPii pii) {}
+            String status, int monthlyRent, String joinedOn, String deviceLabel, Keys.SealedPii pii, Keys.PublicKeyRef key) {}
 
+    /** The plaintext PII fields exist only so a request that still sends them is refused (422). */
     public record CreateReq(
             String fullName, String displayName, String role, String phone, String email, String homeAddress,
             String emergencyContact, String idProofType, String idProofNumber, Integer monthlyRent, Long roomId,
-            String status) {}
+            String status, Keys.SealedPiiReq pii) {}
 
     public record CreateRes(MemberAdmin member, String inviteCode) {}
 
@@ -46,22 +53,35 @@ public final class MemberRoutes {
 
     public record ProfileReq(String displayName) {}
 
-    public record PasswordReq(String current, String next) {}
+    /** {@code privateWrap}: the member's private key re-wrapped under {@code next} by the browser. */
+    public record PasswordReq(String current, String next, PasswordWrap privateWrap) {}
 
     private static final String ADMIN_SELECT =
             "SELECT m.id, m.member_code, m.display_name, m.role,"
                     + " (SELECT r.label FROM allotments a JOIN rooms r ON r.id = a.room_id WHERE a.member_id = m.id AND a.to_date IS NULL) AS room,"
                     + " m.full_name, m.status, m.monthly_rent, m.joined_on,"
                     + " (SELECT d.label FROM devices d WHERE d.member_id = m.id AND d.status = 'ACTIVE') AS device,"
-                    + " COALESCE(p.phone,''), COALESCE(p.email,''), COALESCE(p.home_address,''), COALESCE(p.emergency_contact,''),"
-                    + " COALESCE(p.id_proof_type,''), COALESCE(p.id_proof_number,'')"
-                    + " FROM members m LEFT JOIN member_pii p ON p.member_id = m.id";
+                    + " p.sealed, p.pg_wrap, p.member_wrap, k.key_id, k.public_key"
+                    + " FROM members m LEFT JOIN member_pii p ON p.member_id = m.id LEFT JOIN member_keys k ON k.member_id = m.id";
 
-    private static MemberAdmin mapAdmin(ResultSet rs) throws SQLException {
+    private MemberAdmin mapAdmin(ResultSet rs) throws SQLException {
+        String sealed = rs.getString(11);
+        String keyId = rs.getString(14);
         return new MemberAdmin(
                 rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
                 rs.getString(6), rs.getString(7), rs.getInt(8), rs.getString(9), rs.getString(10),
-                new MemberPii(rs.getString(11), rs.getString(12), rs.getString(13), rs.getString(14), rs.getString(15), rs.getString(16)));
+                sealed == null ? null : piiOf(rs, sealed),
+                keyId == null ? null : new Keys.PublicKeyRef(keyId, rs.getString(15)));
+    }
+
+    private Keys.SealedPii piiOf(ResultSet rs, String sealed) throws SQLException {
+        java.util.List<KeyWrap> wraps = new java.util.ArrayList<>();
+        wraps.add(deps.fromJson(rs.getString(12), KeyWrap.class));
+        String mw = rs.getString(13);
+        if (mw != null) {
+            wraps.add(deps.fromJson(mw, KeyWrap.class));
+        }
+        return new Keys.SealedPii(deps.fromJson(sealed, E2e.Sealed.class), wraps);
     }
 
     private final Deps deps;
@@ -69,18 +89,34 @@ public final class MemberRoutes {
     private final Rooms rooms;
     private final Devices devices;
     private final Accounts accounts;
+    private final Keys keys;
 
-    public MemberRoutes(Deps deps, Pgs pgs, Rooms rooms, Devices devices, Accounts accounts) {
+    public MemberRoutes(Deps deps, Pgs pgs, Rooms rooms, Devices devices, Accounts accounts, Keys keys) {
         this.deps = deps;
         this.pgs = pgs;
         this.rooms = rooms;
         this.devices = devices;
         this.accounts = accounts;
+        this.keys = keys;
     }
 
     public MemberAdmin admin(Sql sql, long pgId, long memberId) {
-        return sql.queryOne(ADMIN_SELECT + " WHERE m.pg_id = ? AND m.id = ?", MemberRoutes::mapAdmin, pgId, memberId)
+        return sql.queryOne(ADMIN_SELECT + " WHERE m.pg_id = ? AND m.id = ?", this::mapAdmin, pgId, memberId)
                 .orElseThrow(() -> ApiError.notFound("Member"));
+    }
+
+    private static void rejectPlaintext(Http.Validation v, CreateReq in) {
+        Keys.rejectPlaintextPii(v, Keys.fields(
+                "phone", in.phone(), "email", in.email(), "homeAddress", in.homeAddress(),
+                "emergencyContact", in.emergencyContact(), "idProofType", in.idProofType(), "idProofNumber", in.idProofNumber()));
+    }
+
+    /** Validates encrypted PII against the PG key and the member's current key (if any). */
+    private void checkPii(Sql sql, Http.Validation v, long pgId, Long memberId, Keys.SealedPiiReq pii) {
+        Keys.PublicKeyRef pg = keys.pgKey(sql, pgId)
+                .orElseThrow(() -> ApiError.conflict("INVALID_STATE", "Set up your PG's encryption key first (Settings, Security)"));
+        String memberKeyId = memberId == null ? null : keys.memberPublicKey(sql, pgId, memberId).map(Keys.PublicKeyRef::keyId).orElse(null);
+        Keys.checkSealedPii(v, "pii", pii, pg.keyId(), memberKeyId);
     }
 
     public void register(Router r) {
@@ -93,7 +129,7 @@ public final class MemberRoutes {
             Ctx ctx = Ctx.of(req).requirePgAdmin();
             List<MemberAdmin> all = deps.db().query(
                     ADMIN_SELECT + " WHERE m.pg_id = ? ORDER BY m.status = 'INACTIVE', m.display_name COLLATE NOCASE",
-                    MemberRoutes::mapAdmin, ctx.pgId());
+                    this::mapAdmin, ctx.pgId());
             res.json(all);
         });
 
@@ -103,9 +139,14 @@ public final class MemberRoutes {
             String role = in.role() == null ? "RESIDENT" : in.role();
             Http.Validation v = Http.Validation.start()
                     .notBlank("fullName", in.fullName())
-                    .check(List.of("RESIDENT", "PG_MANAGER", "KITCHEN_STAFF").contains(role), "role", "must be RESIDENT, PG_MANAGER or KITCHEN_STAFF")
-                    .matches("phone", Http.trim(in.phone()), PHONE, "must be a phone number");
+                    .check(List.of("RESIDENT", "PG_MANAGER", "KITCHEN_STAFF").contains(role), "role", "must be RESIDENT, PG_MANAGER or KITCHEN_STAFF");
+            rejectPlaintext(v, in);
             validateFields(v, in);
+            if (in.pii() != null) {
+                // A new member has no key yet: the PII is wrapped to the PG key only for now.
+                checkPii(deps.db(), v, ctx.pgId(), null, in.pii());
+                v.check(in.pii().memberWrap() == null, "pii.memberWrap", "a new member has no key yet");
+            }
             v.validate();
             if (role.equals("PG_MANAGER") && ctx.role() != Role.PG_OWNER) {
                 throw ApiError.forbidden("Only the PG owner can add a manager");
@@ -122,11 +163,9 @@ public final class MemberRoutes {
                                 deps.now().plus(dev.thiru.nestly.features.auth.Invites.TTL).toString(),
                                 in.monthlyRent() == null ? 0 : in.monthlyRent(), deps.nowText())
                         .orElseThrow();
-                sql.update(
-                        "INSERT INTO member_pii (member_id, pg_id, phone, email, home_address, emergency_contact, id_proof_type, id_proof_number)"
-                                + " VALUES (?,?,?,?,?,?,?,?)",
-                        id, ctx.pgId(), Http.trim(in.phone()), Http.trim(in.email()), Http.trim(in.homeAddress()),
-                        Http.trim(in.emergencyContact()), Http.trim(in.idProofType()), Http.trim(in.idProofNumber()));
+                if (in.pii() != null) {
+                    keys.putPii(sql, ctx.pgId(), id, in.pii());
+                }
                 if (in.roomId() != null && in.roomId() > 0) {
                     rooms.allot(sql, ctx, id, in.roomId());
                 }
@@ -147,9 +186,10 @@ public final class MemberRoutes {
                     throw ApiError.forbidden("You cannot change your own rent");
                 }
                 Http.Validation v = Http.Validation.start();
+                rejectPlaintext(v, in);
                 validateFields(v, in);
-                if (in.phone() != null) {
-                    v.matches("phone", Http.trim(in.phone()), PHONE, "must be a phone number");
+                if (in.pii() != null) {
+                    checkPii(sql, v, ctx.pgId(), id, in.pii());
                 }
                 boolean statusChange = in.status() != null && !in.status().equals(cur.status());
                 if (in.status() != null) {
@@ -186,13 +226,14 @@ public final class MemberRoutes {
                     }
                     deps.audit().log(sql, ctx.pgId(), ctx.memberId(), "MEMBER_" + in.status(), cur.memberCode());
                 }
-                sql.update(
-                        "UPDATE member_pii SET phone = COALESCE(?, phone), email = COALESCE(?, email), home_address = COALESCE(?, home_address),"
-                                + " emergency_contact = COALESCE(?, emergency_contact), id_proof_type = COALESCE(?, id_proof_type),"
-                                + " id_proof_number = COALESCE(?, id_proof_number) WHERE member_id = ? AND pg_id = ?",
-                        trimOrNull(in.phone()), trimOrNull(in.email()), trimOrNull(in.homeAddress()),
-                        trimOrNull(in.emergencyContact()), trimOrNull(in.idProofType()), trimOrNull(in.idProofNumber()),
-                        id, ctx.pgId());
+                // PG-key access follows the role: deactivation or a demotion ends it (no key rotation in v1).
+                String newRole = in.role() == null ? cur.role() : in.role();
+                if ("INACTIVE".equals(in.status()) || !List.of("PG_OWNER", "PG_MANAGER").contains(newRole)) {
+                    keys.revokeGrant(sql, ctx.pgId(), id);
+                }
+                if (in.pii() != null) {
+                    keys.putPii(sql, ctx.pgId(), id, in.pii());
+                }
                 return admin(sql, ctx.pgId(), id);
             });
             if ("INACTIVE".equals(in.status())) {
@@ -216,6 +257,8 @@ public final class MemberRoutes {
                         "UPDATE members SET status = 'INVITED', password_hash = NULL, invite_hash = ?, invite_expires_at = ? WHERE id = ? AND pg_id = ?",
                         Codes.sha256Hex(code), deps.now().plus(dev.thiru.nestly.features.auth.Invites.TTL).toString(), id, ctx.pgId());
                 devices.reset(sql, ctx.pgId(), ctx.memberId(), id);
+                // The old password wrapped their key; it is gone, so the next join makes a new key.
+                keys.forgetMemberKey(sql, ctx.pgId(), id);
                 deps.audit().log(sql, ctx.pgId(), ctx.memberId(), "INVITE_ISSUED", cur.memberCode());
                 return null;
             });
@@ -259,25 +302,32 @@ public final class MemberRoutes {
         r.post("/me/password", (req, res) -> {
             Ctx ctx = Ctx.of(req).requireMember();
             PasswordReq in = Http.body(req, PasswordReq.class);
-            Http.Validation.start().minLen("next", in.next(), 8).maxLen("next", in.next(), 128).validate();
+            boolean hasKey = keys.memberKey(deps.db(), ctx.memberId()).isPresent();
+            Http.Validation.start()
+                    .minLen("next", in.next(), dev.thiru.nestly.features.auth.AuthRoutes.MIN_PASSWORD)
+                    .maxLen("next", in.next(), 128)
+                    .check(!hasKey || E2e.validPasswordWrap(in.privateWrap()), "privateWrap",
+                            "your browser must re-wrap your key with the new password")
+                    .validate();
             String hash = deps.db().queryOne("SELECT password_hash FROM members WHERE id = ?", rs -> rs.getString(1), ctx.memberId()).orElse(null);
             if (hash == null || in.current() == null || !PasswordHasher.verify(in.current(), hash)) {
                 throw new ApiError(422, null, "Validation failed", java.util.Map.of("current", "is not your current password"));
             }
-            deps.db().update("UPDATE members SET password_hash = ? WHERE id = ?", PasswordHasher.hash(in.next()), ctx.memberId());
+            deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
+                sql.update("UPDATE members SET password_hash = ? WHERE id = ?", PasswordHasher.hash(in.next()), ctx.memberId());
+                if (hasKey) {
+                    keys.rewrapPrivate(sql, ctx.memberId(), in.privateWrap());
+                }
+                return null;
+            });
             res.status(204).send(new byte[0]);
         });
     }
 
-    /** Length and range limits shared by create and PATCH (absent fields pass). */
+    /** Length and range limits shared by create and PATCH (absent fields pass). PII limits live in the browser. */
     private static void validateFields(Http.Validation v, CreateReq in) {
         v.maxLen("fullName", in.fullName(), 80)
-                .maxLen("displayName", in.displayName(), 40)
-                .maxLen("email", in.email(), 120)
-                .maxLen("homeAddress", in.homeAddress(), 300)
-                .maxLen("emergencyContact", in.emergencyContact(), 120)
-                .maxLen("idProofType", in.idProofType(), 40)
-                .maxLen("idProofNumber", in.idProofNumber(), 40);
+                .maxLen("displayName", in.displayName(), 40);
         if (in.monthlyRent() != null) {
             v.range("monthlyRent", in.monthlyRent(), 0, 1_000_000);
         }
@@ -293,9 +343,5 @@ public final class MemberRoutes {
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.strip();
-    }
-
-    private static String trimOrNull(String s) {
-        return s == null ? null : s.strip();
     }
 }

@@ -1,6 +1,9 @@
 package dev.thiru.nestly.features.chat;
 
 import dev.thiru.nestly.core.Deps;
+import dev.thiru.nestly.crypto.E2e;
+import dev.thiru.nestly.crypto.E2e.KeyWrap;
+import dev.thiru.nestly.features.keys.Keys;
 import dev.thiru.nestly.web.ApiError;
 import dev.thiru.nestly.web.Ctx;
 import dev.thiru.nestly.web.Http;
@@ -32,23 +35,43 @@ public final class ChatRoutes {
     /** How often an open stream re-checks that its member and device are still active. */
     static final long RECHECK_SECONDS = 30;
 
+    /** A DM body is a Sealed JSON text; 2000 characters of UTF-8 are at most 8000 bytes plus the tag. */
+    static final int MAX_DM_CIPHERTEXT = MAX_BODY * 4 + E2e.TAG_BYTES;
+    static final int MAX_DM_BODY = 12_000;
+
     public record PostReq(String body) {}
 
     public record DmReq(Long memberId) {}
 
     public record TicketRes(String ticket) {}
 
+    public record DmWrapReq(Long memberId, String memberKeyId, KeyWrap wrap) {}
+
+    /** A new channel-key generation (wraps for both participants) or re-wraps of an existing one. */
+    public record DmKeyReq(Integer gen, List<DmWrapReq> wraps) {}
+
     private final Deps deps;
     private final Chat chat;
+    private final Keys keys;
     private final StreamTickets tickets;
     private final ChatStreams streams;
     private final Hub<String> hub = Hub.create(64, 10_000, 0);
 
-    public ChatRoutes(Deps deps, Chat chat, StreamTickets tickets, ChatStreams streams) {
+    public ChatRoutes(Deps deps, Chat chat, Keys keys, StreamTickets tickets, ChatStreams streams) {
         this.deps = deps;
         this.chat = chat;
+        this.keys = keys;
         this.tickets = tickets;
         this.streams = streams;
+    }
+
+    /** The DM body as a Sealed envelope, or null when it is not one. */
+    private E2e.Sealed sealedBody(String body) {
+        try {
+            return deps.fromJson(body, E2e.Sealed.class);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     public static String topic(long memberId) {
@@ -117,13 +140,25 @@ public final class ChatRoutes {
                 if ("ANNOUNCEMENTS".equals(c.kind()) && !ctx.isPgAdmin()) {
                     throw ApiError.forbidden("Only the owner or a manager can post announcements");
                 }
-                Http.Validation.start()
-                        .notBlank("body", body)
-                        .maxLen("body", body, MAX_BODY)
-                        .validate();
+                String stored = body;
+                if (c.isDm()) {
+                    // DMs are end-to-end encrypted: only a Sealed envelope under an existing channel key is accepted.
+                    E2e.Sealed s = body.length() <= MAX_DM_BODY ? sealedBody(body) : null;
+                    int latest = chat.latestGen(sql, c.id());
+                    Http.Validation.start()
+                            .check(s != null && E2e.validSealed(s, MAX_DM_CIPHERTEXT) && s.k() != null && s.k() >= 1 && s.k() <= latest,
+                                    "body", "must be encrypted with this chat's key")
+                            .validate();
+                    stored = deps.toJson(s);
+                } else {
+                    Http.Validation.start()
+                            .notBlank("body", body)
+                            .maxLen("body", body, MAX_BODY)
+                            .validate();
+                }
                 long messageId = sql.insert(
                                 "INSERT INTO chat_messages (pg_id, channel_id, author_id, body, created_at) VALUES (?,?,?,?,?)",
-                                ctx.pgId(), c.id(), ctx.memberId(), body, deps.nowText())
+                                ctx.pgId(), c.id(), ctx.memberId(), stored, deps.nowText())
                         .orElseThrow();
                 return new Posted(chat.message(sql, ctx.pgId(), messageId), chat.recipients(sql, ctx.pgId(), c));
             });
@@ -132,6 +167,51 @@ public final class ChatRoutes {
                 hub.publish(topic(member), json);
             }
             res.status(201).json(posted.message());
+        });
+
+        r.post("/chat/channels/:id/keys", (req, res) -> {
+            Ctx ctx = Ctx.of(req).requireMember();
+            long id = Http.id(req, "id");
+            DmKeyReq in = Http.body(req, DmKeyReq.class);
+            Chat.ChatChannel out = deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
+                Chat.Channel c = chat.access(sql, ctx, id);
+                if (!c.isDm()) {
+                    throw ApiError.conflict("INVALID_STATE", "Only direct messages are encrypted");
+                }
+                int latest = chat.latestGen(sql, c.id());
+                List<DmWrapReq> wraps = in.wraps() == null ? List.of() : in.wraps();
+                Http.Validation.start()
+                        .check(in.gen() != null && in.gen() >= 1, "gen", "is required")
+                        .check(!wraps.isEmpty() && wraps.size() <= 2, "wraps", "send one wrap per participant")
+                        .validate();
+                if (in.gen() > latest + 1) {
+                    throw ApiError.conflict("CONFLICT", "Someone else just changed this chat's key; refresh and try again");
+                }
+                long peer = c.otherThan(ctx.memberId());
+                java.util.Set<Long> covered = new java.util.HashSet<>();
+                for (DmWrapReq w : wraps) {
+                    if (w.memberId() == null || (w.memberId() != ctx.memberId() && w.memberId() != peer)) {
+                        throw ApiError.notFound("Member");
+                    }
+                    Keys.PublicKeyRef k = keys.memberPublicKey(sql, ctx.pgId(), w.memberId())
+                            .orElseThrow(() -> ApiError.conflict("INVALID_STATE", "That member has not set up encryption yet"));
+                    if (!k.keyId().equals(w.memberKeyId())) {
+                        throw ApiError.conflict("CONFLICT", "A key in this chat changed; refresh and try again");
+                    }
+                    Http.Validation v = Http.Validation.start();
+                    Keys.checkWrapTo(v, "wraps", w.wrap(), k.keyId());
+                    v.validate();
+                    covered.add(w.memberId());
+                }
+                if (in.gen() == latest + 1 && !covered.containsAll(List.of(ctx.memberId(), peer))) {
+                    throw new ApiError(422, null, "Validation failed", Map.of("wraps", "a new chat key must be wrapped for both of you"));
+                }
+                for (DmWrapReq w : wraps) {
+                    chat.putDmKey(sql, c.id(), in.gen(), w.memberId(), w.memberKeyId(), w.wrap());
+                }
+                return chat.view(sql, ctx, c, deps.members().all(sql, ctx.pgId()));
+            });
+            res.json(out);
         });
 
         r.post("/chat/channels/:id/read", (req, res) -> {

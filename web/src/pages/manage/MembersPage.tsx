@@ -1,5 +1,7 @@
-// Owner / manager view of every member, with private details. The only screen that shows PII.
-import { useMemo, useState } from 'react';
+// Owner / manager view of every member, with private details. The only screen that shows PII,
+// which arrives encrypted and is decrypted here with the PG key. Search by phone or email works on
+// the decrypted values, in the browser.
+import { useEffect, useMemo, useState } from 'react';
 import { membersApi } from '../../api/members';
 import { roomsApi } from '../../api/rooms';
 import type { CreateMemberRes, MemberAdmin } from '../../api/types';
@@ -7,6 +9,8 @@ import { useMe } from '../../auth/AuthContext';
 import { PageHeader, Tabs } from '../../components/Bits';
 import { IconPlus, IconSearch, IconUsers } from '../../components/Icons';
 import { AsyncView, EmptyState } from '../../components/States';
+import { usePiiMap, useVault, type PiiView } from '../../crypto/hooks';
+import { runKeyMaintenance } from '../../crypto/maintenance';
 import { useAsync } from '../../hooks/useAsync';
 import { useTitle } from '../../hooks/useTitle';
 import { InviteCodeModal, type InviteShown } from './members/InviteCodeModal';
@@ -16,9 +20,10 @@ import { MemberTable } from './members/MemberTable';
 
 type StatusFilter = 'ALL' | MemberAdmin['status'];
 
-function matches(m: MemberAdmin, q: string): boolean {
+function matches(m: MemberAdmin, pii: PiiView | undefined, q: string): boolean {
   if (!q) return true;
-  const hay = [m.fullName, m.displayName, m.memberCode, m.room ?? '', m.pii.phone, m.pii.email].join(' ').toLowerCase();
+  const secret = pii?.state === 'ok' ? [pii.pii.phone, pii.pii.phone.replace(/\s/g, ''), pii.pii.email] : [];
+  const hay = [m.fullName, m.displayName, m.memberCode, m.room ?? '', ...secret].join(' ').toLowerCase();
   return q
     .toLowerCase()
     .split(/\s+/)
@@ -28,8 +33,14 @@ function matches(m: MemberAdmin, q: string): boolean {
 export default function MembersPage() {
   useTitle('Members');
   const me = useMe();
-  const members = useAsync(() => membersApi.listAdmin(), []);
+  const { version } = useVault();
+  // Refetched when key maintenance changed wraps or keys became usable.
+  const members = useAsync(() => membersApi.listAdmin(), [version]);
   const rooms = useAsync(() => roomsApi.list(), []);
+  const pii = usePiiMap(members.data);
+  useEffect(() => {
+    void runKeyMaintenance();
+  }, []);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('ALL');
   const [form, setForm] = useState<{ member: MemberAdmin | null } | null>(null);
@@ -40,8 +51,8 @@ export default function MembersPage() {
   const open = all.find((m) => m.id === openId) ?? null;
   const count = (s: StatusFilter) => (s === 'ALL' ? all.length : all.filter((m) => m.status === s).length);
   const filtered = useMemo(
-    () => (members.data ?? []).filter((m) => (status === 'ALL' || m.status === status) && matches(m, query.trim())),
-    [members.data, status, query],
+    () => (members.data ?? []).filter((m) => (status === 'ALL' || m.status === status) && matches(m, pii.get(m.id), query.trim())),
+    [members.data, status, query, pii],
   );
 
   const upsert = (m: MemberAdmin) =>
@@ -64,7 +75,7 @@ export default function MembersPage() {
     <div className="stack-lg">
       <PageHeader
         title="Members"
-        subtitle="Residents, managers and kitchen staff. Phone numbers and ID details stay on this screen only."
+        subtitle="Residents, managers and kitchen staff. Phone numbers and ID details are end-to-end encrypted and shown on this screen only."
         actions={
           <button type="button" className="btn btn--primary" onClick={() => setForm({ member: null })}>
             <IconPlus size={18} /> Add member
@@ -110,7 +121,7 @@ export default function MembersPage() {
               Try another name, member ID or room.
             </EmptyState>
           ) : (
-            <MemberTable members={filtered} onOpen={(m) => setOpenId(m.id)} />
+            <MemberTable members={filtered} pii={pii} onOpen={(m) => setOpenId(m.id)} />
           )
         }
       </AsyncView>
@@ -118,6 +129,7 @@ export default function MembersPage() {
       {form && (
         <MemberFormModal
           member={form.member}
+          pii={form.member ? pii.get(form.member.id) : undefined}
           me={me}
           rooms={rooms.data ?? []}
           onClose={() => setForm(null)}
@@ -132,6 +144,7 @@ export default function MembersPage() {
       {open && !form && (
         <MemberDetailModal
           member={open}
+          pii={pii.get(open.id) ?? { state: 'loading' }}
           me={me}
           onClose={() => setOpenId(null)}
           onEdit={() => setForm({ member: open })}

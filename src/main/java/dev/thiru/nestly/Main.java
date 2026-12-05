@@ -14,6 +14,8 @@ import dev.thiru.nestly.features.auth.DeviceRoutes;
 import dev.thiru.nestly.features.auth.Devices;
 import dev.thiru.nestly.features.auth.SqliteRefreshStore;
 import dev.thiru.nestly.features.files.FileRoutes;
+import dev.thiru.nestly.features.keys.KeyRoutes;
+import dev.thiru.nestly.features.keys.Keys;
 import dev.thiru.nestly.features.members.MemberRoutes;
 import dev.thiru.nestly.features.pg.Pgs;
 import dev.thiru.nestly.features.pg.SettingsRoutes;
@@ -92,6 +94,7 @@ public final class Main {
             Rooms rooms = new Rooms(deps);
             Devices devices = new Devices(deps);
             Accounts accounts = new Accounts(deps, pgs, devices);
+            Keys keys = new Keys(deps);
             Challenges challenges = new Challenges(clock);
             JwtAuth jwt = JwtAuth.hs256(config.jwtSecret());
             // RefreshTokens reads the system clock for expiry, so the store does too.
@@ -108,7 +111,7 @@ public final class Main {
                 LOG.log(Level.INFO, created ? "Platform admin created" : "Platform admin kept");
             }
             if (config.demoSeed()) {
-                new DemoSeed(deps, pgs).seedIfEmpty();
+                new DemoSeed(deps, pgs, keys).seedIfEmpty();
             }
 
             app.onError(ApiError.class, e -> Reply.status(e.status(), e.body()));
@@ -129,14 +132,15 @@ public final class Main {
 
             Router api = new Router();
             api.get("/health", (req, res) -> res.json(Map.of("status", Main.dbUp(db) ? "UP" : "DOWN")));
-            new AuthRoutes(deps, challenges, devices, tokens, accounts, pgs, config.cookieSecure()).register(api);
+            new AuthRoutes(deps, challenges, devices, tokens, accounts, pgs, keys, config.cookieSecure()).register(api);
             new DeviceRoutes(devices).register(api);
             new PlatformRoutes(deps).register(api);
             new SettingsRoutes(deps, pgs).register(api);
-            new MemberRoutes(deps, pgs, rooms, devices, accounts).register(api);
+            new MemberRoutes(deps, pgs, rooms, devices, accounts, keys).register(api);
             new RoomRoutes(deps, rooms).register(api);
-            new FileRoutes(deps).register(api);
-            Core core = new Core(app, pgs, rooms, devices);
+            new FileRoutes(deps, keys).register(api);
+            new KeyRoutes(deps, keys).register(api);
+            Core core = new Core(app, pgs, rooms, devices, keys);
             RegistryA.register(api, deps, core);
             RegistryB.register(api, deps, core);
             RegistryC.register(api, deps, core);

@@ -2,10 +2,11 @@
 // (keeping the reading position), live messages arrive through `subscribe`.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { chatApi } from '../../api/chat';
+import { chatApi, type ShownMessage } from '../../api/chat';
 import type { ChatChannel, ChatMessage, Me } from '../../api/types';
 import { Avatar } from '../../components/Bits';
 import { IconChevronLeft, IconInfo, IconSend } from '../../components/Icons';
+import { LockBadge } from '../../components/Lock';
 import { ErrorState, Loading, Spinner } from '../../components/States';
 import { useToast } from '../../components/Toasts';
 import { today } from '../../lib/dates';
@@ -236,6 +237,7 @@ export function Conversation({
             {channel.kind === 'GENERAL' && 'Everyone in your PG'}
             {channel.kind === 'ANNOUNCEMENTS' && 'Official notices from the owner and managers'}
             {channel.kind === 'DM' && (channel.other?.room ? `Room ${channel.other.room}` : channel.other ? ROLE_LABEL[channel.other.role] : 'Direct message')}
+            {channel.kind === 'DM' && <LockBadge text="End-to-end encrypted" />}
           </p>
         </div>
       </header>
@@ -288,7 +290,7 @@ export function Conversation({
                       </p>
                     )}
                     <div className="msg__bubble">
-                      <p className="msg__body">{m.body}</p>
+                      <p className={`msg__body ${(m as ShownMessage).unreadable ? 'msg__body--unreadable' : ''}`}>{m.body}</p>
                       <time className="msg__time" dateTime={m.createdAt}>
                         {formatTimeOfInstant(m.createdAt)}
                       </time>

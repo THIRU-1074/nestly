@@ -1034,3 +1034,151 @@
   border-radius: 50%;
   background: currentColor;
 }
+
+/* ---------- end-to-end encryption ---------- */
+
+/* A small lock next to encrypted values and files. */
+.lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: var(--space-1);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-softer);
+  border: 1px solid var(--accent-line);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.lock-badge .icon {
+  flex: none;
+}
+
+/* The banner on top of signed-in pages when encrypted data cannot be opened here yet. */
+.content > .notice {
+  margin-bottom: var(--space-4);
+}
+
+.key-unlock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  max-width: 520px;
+}
+
+.key-unlock .field {
+  min-width: 200px;
+}
+
+.key-wait {
+  align-items: center;
+}
+
+.key-wait--compact .strong {
+  font-weight: 600;
+}
+
+.pii-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The recovery code, shown once after signup or when a new one is generated. */
+.recovery-code {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--marigold) 55%, var(--line));
+}
+
+.recovery-code__value {
+  font-family: var(--font-mono);
+  font-size: clamp(17px, 4.6vw, 22px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+  color: var(--ink);
+  user-select: all;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.recovery-code__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: 14px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.check-row input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+/* Settings, Security */
+.security-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.security-list li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.security-list .icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.security-list--yes .icon {
+  color: var(--good);
+}
+
+.security-list--no .icon {
+  color: var(--muted);
+}
+
+.key-id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.msg__body--unreadable {
+  font-style: italic;
+  opacity: 0.75;
+}

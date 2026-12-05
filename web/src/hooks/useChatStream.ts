@@ -10,7 +10,7 @@
 // gets a 401 (after the client's own refresh attempt fails and clears the session); the hook
 // stops reconnecting and leaves the redirect to /login to the normal auth flow.
 import { useEffect, useRef, useState } from 'react';
-import { chatApi } from '../api/chat';
+import { chatApi, openMessage } from '../api/chat';
 import { ApiError } from '../api/client';
 import type { ChatMessage } from '../api/types';
 
@@ -78,11 +78,16 @@ export function useChatStream(
         openedBefore = true;
       };
       es.addEventListener('message', (ev: MessageEvent<string>) => {
+        let msg: ChatMessage;
         try {
-          handler.current(JSON.parse(ev.data) as ChatMessage);
+          msg = JSON.parse(ev.data) as ChatMessage;
         } catch {
-          // Ignore malformed frames (keep-alive comments never reach this listener).
+          return; // Ignore malformed frames (keep-alive comments never reach this listener).
         }
+        // DM bodies arrive as ciphertext; decrypt before anyone sees them.
+        void openMessage(msg).then((shown) => {
+          if (!stopped) handler.current(shown);
+        });
       });
       es.onerror = () => {
         // The browser would retry with the same (now used) ticket; take over instead.

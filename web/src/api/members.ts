@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { CreateMemberReq, CreateMemberRes, Me, MemberAdmin, MemberPublic } from './types';
+import type { CreateMemberReq, CreateMemberRes, Me, MemberAdmin, MemberPublic, PasswordWrap } from './types';
 
 export type UpdateMemberReq = Partial<CreateMemberReq & { status: 'ACTIVE' | 'INACTIVE' }>;
 
@@ -18,5 +18,7 @@ export const membersApi = {
   me: () => api.get<Me>('/api/me'),
   profile: () => api.get<MemberAdmin>('/api/me/profile'),
   updateProfile: (displayName: string) => api.patch<Me>('/api/me/profile', { displayName }),
-  changePassword: (current: string, next: string) => api.post<null>('/api/me/password', { current, next }),
+  /** privateWrap: your key re-wrapped under `next` (crypto/account.rewrapForNewPassword). */
+  changePassword: (current: string, next: string, privateWrap?: PasswordWrap) =>
+    api.post<null>('/api/me/password', { current, next, privateWrap }),
 };

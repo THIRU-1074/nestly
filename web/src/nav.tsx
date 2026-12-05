@@ -9,6 +9,7 @@ import {
   IconHome,
   IconLaptop,
   IconList,
+  IconLock,
   IconMeals,
   IconMenuBook,
   IconPhone,
@@ -55,6 +56,7 @@ const MANAGE_ITEMS: NavItem[] = [
   { to: '/kitchen', label: 'Kitchen', icon: <IconPot />, section: 'manage' },
   { to: '/manage/hubs', label: 'Hubs', icon: <IconPlay />, section: 'manage' },
   { to: '/manage/settings', label: 'PG settings', icon: <IconSettings />, section: 'manage' },
+  { to: '/manage/security', label: 'Security', icon: <IconLock />, section: 'manage' },
   { to: '/manage/audit', label: 'Audit log', icon: <IconList />, section: 'manage' },
 ];
 

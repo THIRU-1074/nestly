@@ -1,9 +1,11 @@
-// Shows a payment proof. Files need the auth header, so the bytes are fetched and shown through
-// an object URL: images inline, PDFs in a new tab (the CSP does not allow framing blob PDFs).
+// Shows a payment proof. Proofs are end-to-end encrypted: the ciphertext is fetched with the auth
+// header, decrypted in the browser with the PG key, and shown through an object URL: images
+// inline, PDFs in a new tab (the CSP does not allow framing blob PDFs).
 import { useEffect, useState, type ReactNode } from 'react';
 import { filesApi } from '../../../api/files';
 import type { RentPayment } from '../../../api/types';
 import { IconUpload } from '../../../components/Icons';
+import { LockBadge } from '../../../components/Lock';
 import { Modal } from '../../../components/Modal';
 import { ErrorState, Loading } from '../../../components/States';
 import { enumLabel, formatDate, formatPeriod, money } from '../../../lib/format';
@@ -62,6 +64,10 @@ export function ProofModal({ payment, onClose, footer }: { payment: RentPayment;
           )}
         </div>
         <dl className="kv proof__facts">
+          <dt>Proof</dt>
+          <dd>
+            <LockBadge text="End-to-end encrypted" />
+          </dd>
           <dt>Amount</dt>
           <dd className="strong">{money(payment.amount)}</dd>
           <dt>Method</dt>

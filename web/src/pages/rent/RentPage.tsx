@@ -5,6 +5,7 @@ import { useMe } from '../../auth/AuthContext';
 import { Card, CopyButton, PageHeader, StatusChip } from '../../components/Bits';
 import { openFileInNewTab } from '../../components/FileView';
 import { IconImage, IconRent, IconUpload } from '../../components/Icons';
+import { LockBadge } from '../../components/Lock';
 import { AsyncView, EmptyState } from '../../components/States';
 import { useToast } from '../../components/Toasts';
 import { useAsync } from '../../hooks/useAsync';
@@ -122,6 +123,7 @@ function History({ payments }: { payments: RentPayment[] }) {
               >
                 <IconImage size={14} /> View proof
               </button>
+              <LockBadge />
             </div>
           </div>
         </li>

@@ -25,10 +25,10 @@ final class DemoA {
 
     private DemoA() {}
 
-    static void seed(Sql sql, Deps deps, long pgId, Map<String, Long> members) {
+    static void seed(Sql sql, Deps deps, long pgId, Map<String, Long> members, DemoCrypto crypto) {
         complaints(sql, deps, pgId, members);
         meals(sql, deps, pgId, members);
-        rent(sql, deps, pgId, members);
+        rent(sql, deps, pgId, members, crypto);
         polls(sql, deps, pgId, members);
         feedback(sql, deps, pgId, members);
     }
@@ -125,26 +125,23 @@ final class DemoA {
 
     // ------------------------------------------------------------------ rent
 
-    private static void rent(Sql sql, Deps deps, long pg, Map<String, Long> m) {
+    private static void rent(Sql sql, Deps deps, long pg, Map<String, Long> m, DemoCrypto crypto) {
         YearMonth period = YearMonth.from(deps.today());
         new Rent(deps).generate(sql, pg, period, 5);
         LocalDate paidOn = deps.today().minusDays(1);
-        payment(sql, deps, pg, m.get("r1"), period, "UPI", "412398765432", paidOn, "APPROVED", null, m.get("manager"));
-        payment(sql, deps, pg, m.get("r2"), period, "UPI", "412398765999", paidOn, "PENDING", null, null);
-        payment(sql, deps, pg, m.get("r3"), period, "BANK_TRANSFER", "HDFCN52026120700", paidOn, "REJECTED",
+        payment(sql, deps, crypto, pg, m.get("r1"), period, "UPI", "412398765432", paidOn, "APPROVED", null, m.get("manager"));
+        payment(sql, deps, crypto, pg, m.get("r2"), period, "UPI", "412398765999", paidOn, "PENDING", null, null);
+        payment(sql, deps, crypto, pg, m.get("r3"), period, "BANK_TRANSFER", "HDFCN52026120700", paidOn, "REJECTED",
                 "Amount in the screenshot does not match the rent", m.get("manager"));
     }
 
-    private static void payment(Sql sql, Deps deps, long pg, long member, YearMonth period, String method, String utr,
-                                LocalDate paidOn, String status, String rejectReason, Long reviewer) {
+    private static void payment(Sql sql, Deps deps, DemoCrypto crypto, long pg, long member, YearMonth period, String method,
+                                String utr, LocalDate paidOn, String status, String rejectReason, Long reviewer) {
         record Due(long id, int amount) {}
         Due due = sql.queryOne("SELECT id, amount FROM rent_dues WHERE pg_id = ? AND member_id = ? AND period = ? AND kind = 'RENT'",
                         rs -> new Due(rs.getLong(1), rs.getInt(2)), pg, member, period.toString())
                 .orElseThrow();
-        long file = sql.insert(
-                        "INSERT INTO files (pg_id, uploaded_by, content_type, size, data, created_at) VALUES (?,?,?,?,?,?)",
-                        pg, member, "image/png", PNG.length, PNG, deps.nowText())
-                .orElseThrow();
+        long file = crypto.file(sql, pg, member, "image/png", "upi-screenshot.png", PNG);
         sql.update(
                 "INSERT INTO rent_payments (pg_id, due_id, member_id, amount, method, utr, paid_on, proof_file_id, status,"
                         + " reject_reason, reviewed_by, reviewed_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",

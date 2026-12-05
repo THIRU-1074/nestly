@@ -23,7 +23,7 @@ import java.util.Map;
 public final class DashboardRoutes {
 
     /** Mirrors ChatMessage in types.ts (read straight from the chat tables; lane B owns chat routes). */
-    public record ChatMessage(long id, long channelId, MemberPublic author, String body, String createdAt) {}
+    public record ChatMessage(long id, long channelId, MemberPublic author, String body, String createdAt, boolean encrypted) {}
 
     public record Occupancy(int beds, int occupied) {}
 
@@ -61,7 +61,7 @@ public final class DashboardRoutes {
         }
         Map<Long, MemberPublic> members = deps.members().all(sql, pgId);
         return rows.stream()
-                .map(r -> new ChatMessage(r.id(), r.channelId(), members.get(r.authorId()), r.body(), r.createdAt()))
+                .map(r -> new ChatMessage(r.id(), r.channelId(), members.get(r.authorId()), r.body(), r.createdAt(), false))
                 .toList();
     }
 

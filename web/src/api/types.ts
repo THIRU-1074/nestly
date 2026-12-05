@@ -60,27 +60,91 @@ export interface LoginReq {
 }
 // Success: 200 AuthRes, plus an HttpOnly refresh cookie.
 // New device: 403 Problem{code:"DEVICE_PENDING"} (request created/reused, show "ask your manager").
-export interface AuthRes { accessToken: string; me: Me }
+export interface AuthRes {
+  accessToken: string;
+  me: Me;
+  // Password sign-in only: the member's password-wrapped key, so the browser unwraps it right away
+  // (null on refresh / for the platform admin / for a member with no key yet: the browser makes one).
+  memberKey?: MemberKeyRecord | null;
+}
 
 export interface JoinReq {
   // Account activation with the one-time invite code an admin handed out.
   inviteCode: string; // 8 chars
-  password: string; // min 8
+  password: string; // min 10 (it also protects the member key against offline guessing)
   displayName?: string; // optional nickname shown to other residents
   device: DeviceProof;
+  memberKey: NewMemberKey; // made by the browser; replaces any older key of this member
 }
 
 export interface SignupReq {
-  // Self-serve: create a PG and its owner account.
+  // Self-serve: create a PG and its owner account. Every key is made in the browser.
   pgName: string;
   pgCode: string; // 2-5 uppercase letters, unique; prefix of member codes
   ownerName: string;
-  ownerPhone: string;
-  ownerEmail?: string;
-  password: string; // min 8
+  password: string; // min 10
   device: DeviceProof;
+  memberKey: NewMemberKey;
+  pgKey: NewPgKey; // ownerGrant wraps the PG key to memberKey
+  ownerPii?: SealedPiiReq; // the owner's phone/email, encrypted. Plaintext ownerPhone/ownerEmail -> 422.
 }
 // -> 201 AuthRes. The owner's member code is `${pgCode}-0001`.
+
+// ---------------------------------------------------------------- end-to-end encryption
+// Owner-held keys: the server stores public keys, ciphertext and wrapped keys only, so the database,
+// logs and environment cannot read residents' PII, uploaded files or DMs. Format (web/src/crypto and
+// dev.thiru.nestly.crypto.E2e share it); every binary field is standard base64:
+//   Sealed       {v:1, k?, iv, ct}  AES-256-GCM (12-byte IV, tag appended), k = DM key generation
+//   KeyWrap      {to, epk, salt, iv, ct}  a 32-byte secret for one P-256 key: ephemeral ECDH,
+//                HKDF-SHA256(salt, info "nestly-wrap-v1"), AES-256-GCM. to = recipient key id
+//   PasswordWrap {v:1, kdf:"PBKDF2-SHA256", iter:600000, salt, iv, ct}
+// Public keys are base64 SPKI (P-256). keyId = hex of the first 16 bytes of SHA-256(SPKI). A private
+// key travels only as its 32-byte scalar d, inside a wrap.
+export interface Sealed { v: 1; k?: number | null; iv: string; ct: string }
+export interface KeyWrap { to: string; epk: string; salt: string; iv: string; ct: string }
+export interface PasswordWrap { v: 1; kdf: 'PBKDF2-SHA256'; iter: number; salt: string; iv: string; ct: string }
+export interface PublicKeyRef { keyId: string; publicKey: string }
+export interface NewMemberKey { publicKey: string; privateWrap: PasswordWrap }
+export interface MemberKeyRecord { keyId: string; publicKey: string; privateWrap: PasswordWrap }
+export interface NewPgKey { publicKey: string; recoveryWrap: PasswordWrap; ownerGrant: KeyWrap }
+/** PII as the browser sends it: JSON of MemberPii sealed under a random content key. */
+export interface SealedPiiReq { sealed: Sealed; pgWrap: KeyWrap; memberWrap?: KeyWrap | null }
+/** PII as the API returns it: the content key wrapped to the PG key and (once added) the member. */
+export interface SealedPii { sealed: Sealed; wraps: KeyWrap[] }
+
+export interface KeyStatus {
+  memberKey: MemberKeyRecord | null;
+  pgKey: PublicKeyRef | null; // null: the PG has no key yet (created before encryption)
+  grant: KeyWrap | null; // admins: the PG private key wrapped to my CURRENT member key
+  admin: boolean;
+}
+export interface MaintenanceTodo {
+  grants: { member: MemberPublic; key: PublicKeyRef }[]; // owners/managers without a current grant
+  pii: { memberId: number; key: PublicKeyRef; pgWrap: KeyWrap }[]; // PII not yet wrapped to the member's key
+  dms: { channelId: number; gen: number; memberId: number; key: PublicKeyRef; myWrap: KeyWrap }[]; // peer re-keyed
+}
+export interface WrapReq { memberId: number; memberKeyId: string; wrap: KeyWrap }
+export interface RecoveryInfo { pgKey: PublicKeyRef; recoveryWrap: PasswordWrap; recoveryAt: string }
+export interface KeyOverview {
+  pgKey: PublicKeyRef | null;
+  recoveryAt: string | null;
+  youHaveAccess: boolean;
+  admins: { member: MemberPublic; keyId: string | null; access: 'GRANTED' | 'PENDING' | 'NO_KEY' }[];
+  piiRecords: number;
+  piiAwaitingMember: number;
+}
+// GET  /api/keys/me                  -> KeyStatus (any member; platform admin 403)
+// PUT  /api/keys/me NewMemberKey     -> KeyStatus (only when you have no key yet, else 409)
+// GET  /api/keys/maintenance         -> MaintenanceTodo (grants/pii only for admins holding the PG key)
+// POST /api/keys/grants WrapReq      -> 204 (admin with access; owner may grant self = recovery restore;
+//                                       target must be an ACTIVE owner/manager; stale memberKeyId -> 409)
+// POST /api/keys/pii-wraps WrapReq   -> 204 (admin with access)
+// GET  /api/keys/overview            -> KeyOverview (owner/manager)
+// GET  /api/keys/recovery            -> RecoveryInfo (owner)
+// PUT  /api/keys/recovery {recoveryWrap} -> 204 (owner holding the PG key)
+// POST /api/keys/pg NewPgKey         -> 201 KeyStatus (owner; only when the PG has no key)
+// Deactivating a manager or changing their role deletes their grant. A new invite (password reset)
+// deletes the member's key; their next join makes a new one. v1 never rotates the PG key.
 
 // POST /api/auth/refresh  (cookie) -> AuthRes | 401
 // POST /api/auth/logout   -> 204
@@ -170,6 +234,7 @@ export interface MemberPublic {
   role: Role;
   room: string | null;
 }
+/** The plaintext inside SealedPii (exists only in the browser). Format checks live in the browser. */
 export interface MemberPii {
   phone: string;
   email: string;
@@ -184,27 +249,30 @@ export interface MemberAdmin extends MemberPublic {
   monthlyRent: number;
   joinedOn: string | null;
   deviceLabel: string | null;
-  pii: MemberPii;
+  pii: SealedPii | null; // encrypted; null when no private details were entered
+  key: PublicKeyRef | null; // the member's current public key (null before they first join)
 }
-export interface CreateMemberReq extends Partial<MemberPii> {
+export interface CreateMemberReq {
   fullName: string;
   displayName?: string;
   role: "RESIDENT" | "PG_MANAGER" | "KITCHEN_STAFF"; // manager only by owner
-  phone: string;
   monthlyRent?: number;
   roomId?: number; // optional allotment at creation
+  pii?: SealedPiiReq; // wrapped to the PG key only (a new member has no key). Plaintext phone/email/... -> 422
 }
 export interface CreateMemberRes { member: MemberAdmin; inviteCode: string }
 // GET  /api/members                         -> MemberPublic[]  (any member; active only)
 // GET  /api/manage/members                  -> MemberAdmin[]   (owner/manager)
 // POST /api/manage/members CreateMemberReq  -> 201 CreateMemberRes
 // PATCH /api/manage/members/:id Partial<CreateMemberReq & {status:"ACTIVE"|"INACTIVE"}> -> MemberAdmin
-// POST /api/manage/members/:id/invite       -> {inviteCode}  (new one-time code; also resets password+devices)
+//   pii replaces the whole record (wrap to the PG key, and to `key` when the member has one)
+// POST /api/manage/members/:id/invite       -> {inviteCode}  (new one-time code; also resets password, devices and key)
 // POST /api/manage/members/:id/reset-device -> 204 (revokes devices; next login binds the new device)
 // GET  /api/me                              -> Me
-// GET  /api/me/profile                      -> MemberAdmin (own record incl. own PII)
+// GET  /api/me/profile                      -> MemberAdmin (own record incl. own sealed PII)
 // PATCH /api/me/profile {displayName}       -> Me
-// POST /api/me/password {current, next}     -> 204
+// POST /api/me/password {current, next, privateWrap} -> 204 (next: min 10; privateWrap = the same key
+//   re-wrapped under `next`, required when you have a key)
 
 // ---------------------------------------------------------------- devices
 export interface DeviceRequest {
@@ -252,11 +320,16 @@ export interface AllotmentHistory { memberId: number; displayName: string; room:
 // GET    /api/manage/allotments/history?memberId= -> AllotmentHistory[]
 
 // ---------------------------------------------------------------- files (photos, receipts)
-// POST /api/files  multipart/form-data, field "file" (jpeg/png/webp/pdf, <= 1 MB; the UI
-//   downsizes images before upload) -> 201 FileRef
-// GET  /api/files/:id -> the bytes (uploader or owner/manager; complaint photos also visible to
-//   kitchen? no: only uploader + admins)
-export interface FileRef { id: number; contentType: string; size: number }
+// Files are end-to-end encrypted. The browser checks type (magic bytes: jpeg/png/webp/pdf) and size
+// (<= 1 MB; images are downsized first), then seals [u16 BE header length][header JSON {type,name}]
+// [bytes] under a random key and uploads the ciphertext.
+// POST /api/files  multipart/form-data, field "file" = ciphertext (<= 1 MB + 1 KB + 16), field
+//   "envelope" = JSON FileEnvelope (must include a wrap to the PG key) -> 201 FileRef
+//   no / bad envelope -> 415 (the server can no longer sniff magic bytes)
+// GET  /api/files/:id -> SealedFile (uploader or owner/manager; others 404)
+export interface FileRef { id: number; contentType: string; size: number; encrypted: boolean }
+export interface FileEnvelope { v: 1; iv: string; wraps: KeyWrap[] }
+export interface SealedFile { id: number; size: number; envelope: FileEnvelope; data: string /* base64 ciphertext */ }
 
 // ---------------------------------------------------------------- complaints
 export type ComplaintCategory = "PLUMBING" | "ELECTRICAL" | "FOOD" | "CLEANING" | "WIFI" | "FURNITURE" | "SECURITY" | "OTHER";
@@ -450,12 +523,24 @@ export interface ChatChannel {
   other: MemberPublic | null; // DMs
   lastMessage: ChatMessage | null;
   unread: number;
+  keys: DmKeys | null; // DMs only
 }
-export interface ChatMessage { id: number; channelId: number; author: MemberPublic; body: string; createdAt: string }
+/** DM channel keys for the caller. A channel key has generations; each message names its generation (Sealed.k). */
+export interface DmKeys {
+  mine: { gen: number; wrap: KeyWrap }[]; // generations wrapped to my current key
+  latestGen: number; // 0 = no key yet: the first sender creates generation 1 for both
+  peerKey: PublicKeyRef | null; // the other participant's current key
+  peerGens: number[]; // generations the other participant can open with that key
+}
+// DMs: encrypted = true and body = JSON text of a Sealed {v,k,iv,ct}. #general / #announcements stay plaintext.
+export interface ChatMessage { id: number; channelId: number; author: MemberPublic; body: string; createdAt: string; encrypted: boolean }
 // GET  /api/chat/channels                  -> ChatChannel[]
 // POST /api/chat/dm {memberId}             -> ChatChannel (get or create)
 // GET  /api/chat/channels/:id/messages?before=<messageId>&limit=50 -> ChatMessage[] (oldest first)
-// POST /api/chat/channels/:id/messages {body} -> 201 ChatMessage (announcements: owner/manager only; body <= 2000)
+// POST /api/chat/channels/:id/messages {body} -> 201 ChatMessage (announcements: owner/manager only; body <= 2000;
+//   DMs: body must be a Sealed JSON under an existing generation, else 422)
+// POST /api/chat/channels/:id/keys {gen, wraps: WrapReq[]} -> ChatChannel (DM participants; gen = latestGen+1 creates
+//   a generation and needs wraps for both; an existing gen accepts re-wraps for a participant's current key)
 // POST /api/chat/channels/:id/read         -> 204 (marks read up to latest)
 // Live updates (SSE): POST /api/chat/stream-ticket -> {ticket}  (single use, 60 s)
 //   then new EventSource(`/api/chat/stream?ticket=${ticket}`); event name "message", data = ChatMessage.

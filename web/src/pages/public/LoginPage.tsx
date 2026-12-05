@@ -31,6 +31,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string>();
   const [badCredentials, setBadCredentials] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [done, setDone] = useState(false);
   const [device, setDevice] = useState<DeviceProblem | null>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -45,7 +46,8 @@ export default function LoginPage() {
     setError(undefined);
     setBadCredentials(false);
     try {
-      const signedIn = await signIn(loginId, password);
+      const signedIn = await signIn(loginId, password, (s) => setUnlocking(s === 'unlocking'));
+      setUnlocking(false);
       setDevice(null);
       setBusy(false);
       // A brief check on the button, then into the app.
@@ -57,6 +59,7 @@ export default function LoginPage() {
     } catch (e) {
       signingIn.current = false;
       setBusy(false);
+      setUnlocking(false);
       const d = deviceProblemOf(e);
       if (d) setDevice(d);
       else {
@@ -149,6 +152,11 @@ export default function LoginPage() {
             Sign in
           </BusyLabel>
         </button>
+        {unlocking && (
+          <p className="small muted unlock-status" role="status" aria-live="polite">
+            Unlocking your data…
+          </p>
+        )}
       </form>
       <details className="demo">
         <summary className="demo__summary">Exploring the demo?</summary>

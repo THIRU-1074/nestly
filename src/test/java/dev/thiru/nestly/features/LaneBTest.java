@@ -1,6 +1,7 @@
 package dev.thiru.nestly.features;
 
 import dev.thiru.nestly.TestApp;
+import dev.thiru.nestly.crypto.E2e;
 import in.jolt.test.JoltTest;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
@@ -75,6 +76,67 @@ abstract class LaneBTest {
                 .map(m -> num(m.get("id")))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("no member " + memberCode));
+    }
+
+    protected long dbMemberId(String memberCode) {
+        return t.deps().db().queryOne("SELECT id FROM members WHERE member_code = ?", rs -> rs.getLong(1), memberCode).orElseThrow();
+    }
+
+    private Map<String, Object> channelOf(String who, long channelId) {
+        return list(get(who, "/api/chat/channels").status(200)).stream()
+                .filter(c -> num(c.get("id")) == channelId)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(who + " cannot see channel " + channelId));
+    }
+
+    private E2e.KeyWrap wrapOf(Object json) {
+        return t.deps().fromJson(t.deps().toJson(json), E2e.KeyWrap.class);
+    }
+
+    /**
+     * Sends a DM like the browser does: seals {@code text} under the newest channel key {@code who}
+     * can open with their key (unlocked with {@code password}), creating a new generation for both
+     * participants when they hold none.
+     */
+    protected JoltTest.Result sendDm(String who, String password, long channelId, String text) {
+        Map<String, Object> ch = channelOf(who, channelId);
+        Map<String, Object> keys = map(ch.get("keys"));
+        List<Map<String, Object>> mine = maps(keys.get("mine"));
+        byte[] key;
+        int gen;
+        if (mine.isEmpty()) {
+            gen = (int) num(keys.get("latestGen")) + 1;
+            key = E2e.random(32);
+            String myPub = t.memberPublicKey(who);
+            Map<String, Object> peer = map(keys.get("peerKey"));
+            long peerId = num(map(ch.get("other")).get("id"));
+            post(who, "/api/chat/channels/" + channelId + "/keys", Map.of("gen", gen, "wraps", List.of(
+                    Map.of("memberId", dbMemberId(who), "memberKeyId", E2e.keyId(myPub), "wrap", E2e.wrap(key, myPub)),
+                    Map.of("memberId", peerId, "memberKeyId", peer.get("keyId"),
+                            "wrap", E2e.wrap(key, (String) peer.get("publicKey")))))).status(200);
+        } else {
+            Map<String, Object> last = mine.get(mine.size() - 1);
+            gen = (int) num(last.get("gen"));
+            key = E2e.unwrap(wrapOf(last.get("wrap")), t.unlock(who, password));
+        }
+        return post(who, "/api/chat/channels/" + channelId + "/messages",
+                Map.of("body", t.deps().toJson(E2e.seal(key, E2e.utf8(text), gen))));
+    }
+
+    protected JoltTest.Result sendDm(String who, long channelId, String text) {
+        return sendDm(who, "nestly-demo", channelId, text);
+    }
+
+    /** Decrypts a DM message as {@code who}'s browser would (null when no key of theirs opens it). */
+    protected String readDm(String who, String password, long channelId, Map<String, Object> message) {
+        E2e.Sealed s = t.deps().fromJson((String) message.get("body"), E2e.Sealed.class);
+        for (Map<String, Object> w : maps(map(channelOf(who, channelId).get("keys")).get("mine"))) {
+            if (num(w.get("gen")) == s.k()) {
+                byte[] key = E2e.unwrap(wrapOf(w.get("wrap")), t.unlock(who, password));
+                return new String(E2e.open(key, s), java.nio.charset.StandardCharsets.UTF_8);
+            }
+        }
+        return null;
     }
 
     /** Asserts that a response is a problem with this status and code. */

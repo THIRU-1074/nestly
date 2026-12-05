@@ -2,6 +2,8 @@ package dev.thiru.nestly.features.chat;
 
 import dev.thiru.nestly.core.Deps;
 import dev.thiru.nestly.core.MemberPublic;
+import dev.thiru.nestly.crypto.E2e.KeyWrap;
+import dev.thiru.nestly.features.keys.Keys;
 import dev.thiru.nestly.web.ApiError;
 import dev.thiru.nestly.web.Ctx;
 import in.jolt.db.Sql;
@@ -17,11 +19,24 @@ import java.util.Optional;
  */
 public final class Chat {
 
-    /** Mirrors ChatMessage in types.ts. */
-    public record ChatMessage(long id, long channelId, MemberPublic author, String body, String createdAt) {}
+    /**
+     * Mirrors ChatMessage in types.ts. In a DM {@code encrypted} is true and {@code body} is the JSON
+     * text of a Sealed envelope {v,k,iv,ct} under the channel key of generation k; #general and
+     * #announcements stay plaintext.
+     */
+    public record ChatMessage(long id, long channelId, MemberPublic author, String body, String createdAt, boolean encrypted) {}
 
-    /** Mirrors ChatChannel in types.ts. */
-    public record ChatChannel(long id, String kind, String name, MemberPublic other, ChatMessage lastMessage, int unread) {}
+    /** Mirrors ChatChannel in types.ts. {@code keys} is set for DMs only. */
+    public record ChatChannel(long id, String kind, String name, MemberPublic other, ChatMessage lastMessage, int unread, DmKeys keys) {}
+
+    /** One channel-key generation wrapped to the caller's current key. */
+    public record DmKeyWrap(int gen, KeyWrap wrap) {}
+
+    /**
+     * Mirrors DmKeys in types.ts: the caller's usable channel-key wraps, the newest generation, the
+     * other participant's current public key and the generations they can open with it.
+     */
+    public record DmKeys(List<DmKeyWrap> mine, int latestGen, Keys.PublicKeyRef peerKey, List<Integer> peerGens) {}
 
     /** A chat_channels row. */
     public record Channel(long id, String kind, String dmKey) {
@@ -42,9 +57,11 @@ public final class Chat {
             "SELECT id, channel_id, author_id, body, created_at FROM chat_messages";
 
     private final Deps deps;
+    private final Keys keys;
 
-    public Chat(Deps deps) {
+    public Chat(Deps deps, Keys keys) {
         this.deps = deps;
+        this.keys = keys;
     }
 
     public static String dmKey(long a, long b) {
@@ -107,7 +124,7 @@ public final class Chat {
         ChatMessage last = sql.queryOne(
                         MESSAGE_SELECT + " WHERE pg_id = ? AND channel_id = ? ORDER BY id DESC LIMIT 1",
                         rs -> new ChatMessage(rs.getLong(1), rs.getLong(2), members.get(rs.getLong(3)),
-                                rs.getString(4), rs.getString(5)),
+                                rs.getString(4), rs.getString(5), c.isDm()),
                         ctx.pgId(), c.id())
                 .orElse(null);
         int unread = sql.queryOne(
@@ -115,7 +132,37 @@ public final class Chat {
                                 + " COALESCE((SELECT last_read_id FROM chat_members WHERE channel_id = ? AND member_id = ?), 0)",
                         rs -> rs.getInt(1), c.id(), ctx.memberId(), c.id(), ctx.memberId())
                 .orElse(0);
-        return new ChatChannel(c.id(), c.kind(), name, other, last, unread);
+        return new ChatChannel(c.id(), c.kind(), name, other, last, unread,
+                c.isDm() ? dmKeys(sql, ctx.pgId(), c, ctx.memberId()) : null);
+    }
+
+    /** Key info of a DM for {@code memberId} (see {@link DmKeys}). */
+    public DmKeys dmKeys(Sql sql, long pgId, Channel c, long memberId) {
+        long peer = c.otherThan(memberId);
+        Keys.PublicKeyRef peerKey = keys.memberPublicKey(sql, pgId, peer).orElse(null);
+        List<DmKeyWrap> mine = sql.query(
+                "SELECT d.gen, d.wrap FROM chat_dm_keys d JOIN member_keys k ON k.member_id = d.member_id AND k.key_id = d.member_key_id"
+                        + " WHERE d.channel_id = ? AND d.member_id = ? ORDER BY d.gen",
+                rs -> new DmKeyWrap(rs.getInt(1), deps.fromJson(rs.getString(2), KeyWrap.class)), c.id(), memberId);
+        List<Integer> peerGens = sql.query(
+                "SELECT d.gen FROM chat_dm_keys d JOIN member_keys k ON k.member_id = d.member_id AND k.key_id = d.member_key_id"
+                        + " WHERE d.channel_id = ? AND d.member_id = ? ORDER BY d.gen",
+                rs -> rs.getInt(1), c.id(), peer);
+        return new DmKeys(mine, latestGen(sql, c.id()), peerKey, peerGens);
+    }
+
+    public int latestGen(Sql sql, long channelId) {
+        return sql.queryOne("SELECT COALESCE(MAX(gen), 0) FROM chat_dm_keys WHERE channel_id = ?", rs -> rs.getInt(1), channelId)
+                .orElse(0);
+    }
+
+    /** Upserts a participant's wrap of channel-key generation {@code gen}. */
+    public void putDmKey(Sql sql, long channelId, int gen, long memberId, String memberKeyId, KeyWrap wrap) {
+        sql.update(
+                "INSERT INTO chat_dm_keys (channel_id, gen, member_id, member_key_id, wrap, created_at) VALUES (?,?,?,?,?,?)"
+                        + " ON CONFLICT (channel_id, gen, member_id) DO UPDATE SET member_key_id = excluded.member_key_id,"
+                        + " wrap = excluded.wrap, created_at = excluded.created_at",
+                channelId, gen, memberId, memberKeyId, deps.toJson(wrap), deps.nowText());
     }
 
     /** Messages before {@code beforeId} (or the latest), oldest first. */
@@ -128,7 +175,7 @@ public final class Chat {
         List<ChatMessage> newestFirst = sql.query(
                 MESSAGE_SELECT + where + " ORDER BY id DESC LIMIT ?",
                 rs -> new ChatMessage(rs.getLong(1), rs.getLong(2), members.get(rs.getLong(3)), rs.getString(4),
-                        rs.getString(5)),
+                        rs.getString(5), c.isDm()),
                 args);
         List<ChatMessage> out = new ArrayList<>(newestFirst);
         java.util.Collections.reverse(out);
@@ -136,13 +183,14 @@ public final class Chat {
     }
 
     public ChatMessage message(Sql sql, long pgId, long id) {
-        record Row(long id, long channelId, long authorId, String body, String createdAt) {}
+        record Row(long id, long channelId, long authorId, String body, String createdAt, boolean dm) {}
         Row r = sql.queryOne(
-                        MESSAGE_SELECT + " WHERE pg_id = ? AND id = ?",
-                        rs -> new Row(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4), rs.getString(5)),
+                        "SELECT m.id, m.channel_id, m.author_id, m.body, m.created_at, c.kind = 'DM' FROM chat_messages m"
+                                + " JOIN chat_channels c ON c.id = m.channel_id WHERE m.pg_id = ? AND m.id = ?",
+                        rs -> new Row(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4), rs.getString(5), rs.getBoolean(6)),
                         pgId, id)
                 .orElseThrow(() -> ApiError.notFound("Message"));
-        return new ChatMessage(r.id(), r.channelId(), deps.members().orNull(sql, pgId, r.authorId()), r.body(), r.createdAt());
+        return new ChatMessage(r.id(), r.channelId(), deps.members().orNull(sql, pgId, r.authorId()), r.body(), r.createdAt(), r.dm());
     }
 
     /** Who should get a live event for a new message in {@code c}. */

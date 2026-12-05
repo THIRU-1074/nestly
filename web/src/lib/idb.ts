@@ -40,3 +40,7 @@ export function idbGet<T>(key: string): Promise<T | undefined> {
 export async function idbSet(key: string, value: unknown): Promise<void> {
   await run('readwrite', (s) => s.put(value, key));
 }
+
+export async function idbDel(key: string): Promise<void> {
+  await run('readwrite', (s) => s.delete(key));
+}

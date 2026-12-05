@@ -615,7 +615,8 @@
   }
 }
 
-/* Signup result: a short marigold glow around the new login ID. */
+/* Signup result: a short marigold glow around the new login ID (and the recovery code). */
+.recovery-code::before,
 .login-code::before {
   content: '';
   position: absolute;
@@ -658,6 +659,7 @@
   .fullpage__icon--waiting::before,
   .public--enter .public__hero > *,
   .public--enter .public__card > *,
+  .recovery-code::before,
   .login-code::before {
     animation: none;
   }

@@ -4,7 +4,10 @@ import { membersApi } from '../../api/members';
 import { BusyLabel, Card } from '../../components/Bits';
 import { TextField } from '../../components/Field';
 import { useToast } from '../../components/Toasts';
+import { rewrapForNewPassword } from '../../crypto/account';
+import { KeyError } from '../../crypto/errors';
 import { useDoneFlash } from '../../hooks/useAction';
+import { MIN_PASSWORD, PASSWORD_HINT } from '../../lib/password';
 
 export function PasswordForm() {
   const toast = useToast();
@@ -19,20 +22,24 @@ export function PasswordForm() {
     e.preventDefault();
     const local: Record<string, string> = {};
     if (!current) local.current = 'Enter your current password';
-    if (next.length < 8) local.next = 'Use at least 8 characters';
+    if (next.length < MIN_PASSWORD) local.next = `Use at least ${MIN_PASSWORD} characters`;
     if (confirm !== next) local.confirm = 'Passwords do not match';
     setErrors(local);
     if (Object.keys(local).length) return;
     setBusy(true);
     try {
-      await membersApi.changePassword(current, next);
+      // Your encryption key is re-wrapped under the new password in this browser and sent along.
+      const privateWrap = await rewrapForNewPassword(current, next);
+      await membersApi.changePassword(current, next, privateWrap);
       toast.show('Password changed', 'success');
       flashDone();
       setCurrent('');
       setNext('');
       setConfirm('');
     } catch (err) {
-      if (err instanceof ApiError && err.status === 422) {
+      if (err instanceof KeyError && err.problem === 'wrong-password') {
+        setErrors({ current: 'That is not your current password' });
+      } else if (err instanceof ApiError && err.status === 422) {
         const fe = err.errors;
         setErrors({
           ...(fe.current ? { current: 'That is not your current password' } : {}),
@@ -51,7 +58,7 @@ export function PasswordForm() {
       <form className="form" onSubmit={submit} noValidate>
         <TextField label="Current password" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} error={errors.current} />
         <div className="form-row">
-          <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} hint="At least 8 characters." error={errors.next} />
+          <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} hint={PASSWORD_HINT} error={errors.next} />
           <TextField label="Confirm new password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={errors.confirm} />
         </div>
         <div className="row row--end">

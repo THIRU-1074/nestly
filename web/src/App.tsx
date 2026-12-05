@@ -40,6 +40,7 @@ const ComplaintsBoardPage = lazy(() => import('./pages/manage/ComplaintsBoardPag
 const KitchenPage = lazy(() => import('./pages/manage/KitchenPage'));
 const HubsAdminPage = lazy(() => import('./pages/manage/HubsAdminPage'));
 const SettingsPage = lazy(() => import('./pages/manage/SettingsPage'));
+const SecurityPage = lazy(() => import('./pages/manage/SecurityPage'));
 const AuditPage = lazy(() => import('./pages/manage/AuditPage'));
 
 // Platform
@@ -127,6 +128,7 @@ export function App() {
           <Route path="manage/complaints" element={only(ADMINS, <ComplaintsBoardPage />)} />
           <Route path="manage/hubs" element={only(ADMINS, <HubsAdminPage />)} />
           <Route path="manage/settings" element={only(ADMINS, <SettingsPage />)} />
+          <Route path="manage/security" element={only(ADMINS, <SecurityPage />)} />
           <Route path="manage/audit" element={only(ADMINS, <AuditPage />)} />
           <Route path="kitchen" element={only(KITCHEN, <KitchenPage />)} />
 

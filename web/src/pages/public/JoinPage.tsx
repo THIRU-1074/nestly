@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../auth/AuthContext';
+import { useAuth, type AuthStage } from '../../auth/AuthContext';
 import { BusyLabel } from '../../components/Bits';
 import { PasswordField, TextField } from '../../components/Field';
 import { IconAlert } from '../../components/Icons';
 import { useTitle } from '../../hooks/useTitle';
+import { MIN_PASSWORD, PASSWORD_HINT } from '../../lib/password';
 import { homeFor } from '../../nav';
 import { DeviceState, type DeviceProblem } from './DeviceState';
 import { deviceProblemOf, fieldErrorsOf } from './deviceError';
@@ -22,19 +23,20 @@ export default function JoinPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<AuthStage | null>(null);
   const [device, setDevice] = useState<DeviceProblem | null>(null);
 
   const attempt = async () => {
     const local: Record<string, string> = {};
     if (inviteCode.trim().length < 6) local.inviteCode = 'Enter the 8-character code from your PG';
-    if (password.length < 8) local.password = 'Use at least 8 characters';
+    if (password.length < MIN_PASSWORD) local.password = `Use at least ${MIN_PASSWORD} characters`;
     if (confirm !== password) local.confirm = 'Passwords do not match';
     setErrors(local);
     setError(undefined);
     if (Object.keys(local).length) return;
     setBusy(true);
     try {
-      const me = await join({ inviteCode, password, displayName: displayName.trim() || undefined });
+      const me = await join({ inviteCode, password, displayName: displayName.trim() || undefined }, setStage);
       navigate(homeFor(me.role), { replace: true });
     } catch (e) {
       const d = deviceProblemOf(e);
@@ -45,6 +47,7 @@ export default function JoinPage() {
       }
     } finally {
       setBusy(false);
+      setStage(null);
     }
   };
 
@@ -94,7 +97,7 @@ export default function JoinPage() {
           autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          hint="At least 8 characters."
+          hint={PASSWORD_HINT}
           error={errors.password}
           required
         />
@@ -116,6 +119,11 @@ export default function JoinPage() {
         <button type="submit" className="btn btn--primary btn--lg btn--block" disabled={busy}>
           <BusyLabel busy={busy}>Activate and sign in</BusyLabel>
         </button>
+        {stage && (
+          <p className="small muted" role="status" aria-live="polite">
+            {stage === 'securing' ? 'Creating your encryption key…' : stage === 'device' ? 'Registering this phone…' : 'Unlocking your data…'}
+          </p>
+        )}
       </form>
       <DeviceNote>This phone becomes your Nestly device. Signing in anywhere else later needs your manager’s approval.</DeviceNote>
       <p className="public__alt">

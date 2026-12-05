@@ -2,6 +2,8 @@ package dev.thiru.nestly.features.auth;
 
 import dev.thiru.nestly.core.Codes;
 import dev.thiru.nestly.core.Deps;
+import dev.thiru.nestly.crypto.E2e;
+import dev.thiru.nestly.features.keys.Keys;
 import dev.thiru.nestly.features.pg.PgSettings;
 import dev.thiru.nestly.features.pg.Pgs;
 import dev.thiru.nestly.web.ApiError;
@@ -33,18 +35,27 @@ public final class AuthRoutes {
     static final Duration REFRESH_TTL = Duration.ofDays(30);
     static final Duration INVITE_TTL = Duration.ofDays(14);
     private static final Pattern PG_CODE = Pattern.compile("[A-Z]{2,5}");
-    private static final Pattern PHONE = Pattern.compile("[+0-9 ]{8,16}");
     // Verifying against a fixed hash when the account does not exist keeps timing uniform.
     private static final String DUMMY_HASH = PasswordHasher.hash("not-a-real-password-" + Codes.randomHex(8));
 
-    public record AuthRes(String accessToken, Accounts.Me me) {}
+    /** New passwords also protect the member's private key against offline guessing, hence 10. */
+    public static final int MIN_PASSWORD = 10;
+
+    /**
+     * {@code memberKey} is the member's password-wrapped key, sent only on a password sign-in so the
+     * browser can unwrap it right away (null on refresh, for the platform admin, or for a member who
+     * has no key yet: the browser then creates one).
+     */
+    public record AuthRes(String accessToken, Accounts.Me me, Keys.MemberKey memberKey) {}
 
     public record LoginReq(String loginId, String password, DeviceProof device) {}
 
-    public record JoinReq(String inviteCode, String password, String displayName, DeviceProof device) {}
+    public record JoinReq(String inviteCode, String password, String displayName, DeviceProof device, Keys.NewMemberKey memberKey) {}
 
+    /** ownerPhone / ownerEmail are refused: they arrive encrypted inside ownerPii. */
     public record SignupReq(
-            String pgName, String pgCode, String ownerName, String ownerPhone, String ownerEmail, String password, DeviceProof device) {}
+            String pgName, String pgCode, String ownerName, String ownerPhone, String ownerEmail, String password, DeviceProof device,
+            Keys.NewMemberKey memberKey, Keys.NewPgKey pgKey, Keys.SealedPiiReq ownerPii) {}
 
     private final Deps deps;
     private final Challenges challenges;
@@ -52,18 +63,15 @@ public final class AuthRoutes {
     private final RefreshTokens tokens;
     private final Accounts accounts;
     private final Pgs pgs;
+    private final Keys keys;
     private final boolean forceSecureCookie;
-
-    public AuthRoutes(Deps deps, Challenges challenges, Devices devices, RefreshTokens tokens, Accounts accounts, Pgs pgs) {
-        this(deps, challenges, devices, tokens, accounts, pgs, false);
-    }
 
     /**
      * @param forceSecureCookie COOKIE_SECURE: always mark the refresh cookie Secure, even when the
      *     request does not look like https (e.g. TRUST_PROXY not set behind a TLS proxy)
      */
     public AuthRoutes(
-            Deps deps, Challenges challenges, Devices devices, RefreshTokens tokens, Accounts accounts, Pgs pgs,
+            Deps deps, Challenges challenges, Devices devices, RefreshTokens tokens, Accounts accounts, Pgs pgs, Keys keys,
             boolean forceSecureCookie) {
         this.forceSecureCookie = forceSecureCookie;
         this.deps = deps;
@@ -72,6 +80,7 @@ public final class AuthRoutes {
         this.tokens = tokens;
         this.accounts = accounts;
         this.pgs = pgs;
+        this.keys = keys;
     }
 
     public void register(Router r) {
@@ -112,7 +121,7 @@ public final class AuthRoutes {
             if (admin.isEmpty() || !ok) {
                 throw new ApiError(401, "BAD_CREDENTIALS", "Wrong login ID or password");
             }
-            issue(req, res, "P:" + admin.get().id(), 200);
+            issue(req, res, "P:" + admin.get().id(), 200, null);
             return;
         }
         Optional<Accounts.Login> member = accounts.findLogin(deps.db(), loginId);
@@ -136,7 +145,7 @@ public final class AuthRoutes {
         DeviceProof.Verified key = in.device().verify(challenges);
         Devices.Binding b = devices.bind(m.pgId(), m.id(), key);
         switch (b) {
-            case Devices.Binding.Active a -> issue(req, res, "M:" + m.id(), 200);
+            case Devices.Binding.Active a -> issue(req, res, "M:" + m.id(), 200, keys.memberKey(deps.db(), m.id()).orElse(null));
             case Devices.Binding.Pending p -> throw new ApiError(
                     403, "DEVICE_PENDING",
                     "This device (" + p.label() + ") is waiting for approval. Ask your "
@@ -156,13 +165,14 @@ public final class AuthRoutes {
 
     private void join(Request req, Response res) {
         JoinReq in = Http.body(req, JoinReq.class);
-        Http.Validation.start()
+        Http.Validation v = Http.Validation.start()
                 .notBlank("inviteCode", in.inviteCode())
-                .minLen("password", in.password(), 8)
+                .minLen("password", in.password(), MIN_PASSWORD)
                 .maxLen("password", in.password(), 128)
                 .maxLen("displayName", in.displayName(), 40)
-                .check(in.device() != null, "device", "is required")
-                .validate();
+                .check(in.device() != null, "device", "is required");
+        Keys.checkNewMemberKey(v, "memberKey", in.memberKey());
+        v.validate();
         DeviceProof.Verified key = in.device().verify(challenges);
         String hash = Codes.sha256Hex(in.inviteCode().strip().toUpperCase());
         long memberId = deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
@@ -188,28 +198,37 @@ public final class AuthRoutes {
                             + " joined_on = COALESCE(joined_on, ?), display_name = CASE WHEN ? = '' THEN display_name ELSE ? END WHERE id = ?",
                     PasswordHasher.hash(in.password()), deps.today().toString(), display, display, inv.id());
             devices.bindFresh(sql, inv.pgId(), inv.id(), key);
+            // The browser made this key pair and wrapped it with the password; it replaces any old key.
+            keys.putMemberKey(sql, inv.pgId(), inv.id(), in.memberKey());
             deps.audit().log(sql, inv.pgId(), inv.id(), "MEMBER_JOINED", key.label());
             return inv.id();
         });
         devices.endSessions(memberId);
-        issue(req, res, "M:" + memberId, 200);
+        issue(req, res, "M:" + memberId, 200, null);
     }
 
     private void signup(Request req, Response res) {
         SignupReq in = Http.body(req, SignupReq.class);
         String code = Http.trim(in.pgCode()).toUpperCase();
-        Http.Validation.start()
+        Http.Validation v = Http.Validation.start()
                 .notBlank("pgName", in.pgName())
                 .maxLen("pgName", in.pgName(), 80)
                 .matches("pgCode", code, PG_CODE, "must be 2-5 letters")
                 .notBlank("ownerName", in.ownerName())
                 .maxLen("ownerName", in.ownerName(), 80)
-                .matches("ownerPhone", Http.trim(in.ownerPhone()), PHONE, "must be a phone number")
-                .maxLen("ownerEmail", in.ownerEmail(), 120)
-                .minLen("password", in.password(), 8)
+                .minLen("password", in.password(), MIN_PASSWORD)
                 .maxLen("password", in.password(), 128)
-                .check(in.device() != null, "device", "is required")
-                .validate();
+                .check(in.device() != null, "device", "is required");
+        Keys.rejectPlaintextPii(v, Keys.fields("ownerPhone", in.ownerPhone(), "ownerEmail", in.ownerEmail()));
+        Keys.checkNewMemberKey(v, "memberKey", in.memberKey());
+        String ownerKeyId = in.memberKey() != null && E2e.validPublicKey(in.memberKey().publicKey())
+                ? E2e.keyId(in.memberKey().publicKey()) : "";
+        Keys.checkNewPgKey(v, "pgKey", in.pgKey(), ownerKeyId);
+        if (in.ownerPii() != null) {
+            String pgKeyId = in.pgKey() != null && E2e.validPublicKey(in.pgKey().publicKey()) ? E2e.keyId(in.pgKey().publicKey()) : "";
+            Keys.checkSealedPii(v, "ownerPii", in.ownerPii(), pgKeyId, ownerKeyId);
+        }
+        v.validate();
         DeviceProof.Verified key = in.device().verify(challenges);
         long memberId;
         try {
@@ -228,9 +247,11 @@ public final class AuthRoutes {
                                         + " VALUES (?,?,?,?,'PG_OWNER','ACTIVE',?,?,?)",
                                 pgId, memberCode, owner, owner.split(" ")[0], PasswordHasher.hash(in.password()), deps.today().toString(), now)
                         .orElseThrow();
-                sql.update(
-                        "INSERT INTO member_pii (member_id, pg_id, phone, email) VALUES (?,?,?,?)",
-                        id, pgId, Http.trim(in.ownerPhone()), Http.trim(in.ownerEmail()));
+                keys.putMemberKey(sql, pgId, id, in.memberKey());
+                keys.createPgKey(sql, pgId, id, ownerKeyId, in.pgKey());
+                if (in.ownerPii() != null) {
+                    keys.putPii(sql, pgId, id, in.ownerPii());
+                }
                 devices.bindFresh(sql, pgId, id, key);
                 deps.audit().log(sql, pgId, id, "PG_CREATED", name + " (" + code + ")");
                 return id;
@@ -241,7 +262,7 @@ public final class AuthRoutes {
             }
             throw e;
         }
-        issue(req, res, "M:" + memberId, 201);
+        issue(req, res, "M:" + memberId, 201, null);
     }
 
     private void refresh(Request req, Response res) {
@@ -258,14 +279,14 @@ public final class AuthRoutes {
         }
         setCookie(req, res, pair.refreshToken());
         String sub = subjectOf(pair.accessToken());
-        res.json(new AuthRes(pair.accessToken(), accounts.me(deps.db(), accounts.ctxFor(deps.db(), sub))));
+        res.json(new AuthRes(pair.accessToken(), accounts.me(deps.db(), accounts.ctxFor(deps.db(), sub)), null));
     }
 
-    private void issue(Request req, Response res, String subject, int status) {
+    private void issue(Request req, Response res, String subject, int status, Keys.MemberKey memberKey) {
         RefreshTokens.Pair pair = tokens.issue(subject);
         setCookie(req, res, pair.refreshToken());
         Sql sql = deps.db();
-        res.status(status).json(new AuthRes(pair.accessToken(), accounts.me(sql, accounts.ctxFor(sql, subject))));
+        res.status(status).json(new AuthRes(pair.accessToken(), accounts.me(sql, accounts.ctxFor(sql, subject)), memberKey));
     }
 
     private void setCookie(Request req, Response res, String value) {

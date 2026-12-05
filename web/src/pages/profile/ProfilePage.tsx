@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { membersApi } from '../../api/members';
-import type { MemberPii } from '../../api/types';
+import type { MemberPii, SealedPii } from '../../api/types';
 import { useAuth, useMe } from '../../auth/AuthContext';
 import { Avatar, Card, CopyButton, PageHeader } from '../../components/Bits';
 import { TextField } from '../../components/Field';
-import { IconLogout, IconPhone } from '../../components/Icons';
-import { AsyncView } from '../../components/States';
+import { IconLock, IconLogout, IconPhone } from '../../components/Icons';
+import { LockBadge } from '../../components/Lock';
+import { AsyncView, Loading } from '../../components/States';
+import { usePii, useVault } from '../../crypto/hooks';
+import { vault } from '../../crypto/vault';
 import { useAction } from '../../hooks/useAction';
 import { useAsync } from '../../hooks/useAsync';
 import { useTitle } from '../../hooks/useTitle';
@@ -50,6 +53,25 @@ function mask(value: string): string {
   return `${'•'.repeat(Math.min(8, value.length - 4))}${value.slice(-4)}`;
 }
 
+/** Your own private details: decrypted here with your key (or shown as pending). */
+function MyPii({ sealed }: { sealed: SealedPii | null }) {
+  const view = usePii(sealed);
+  if (view.state === 'loading') return <Loading rows={2} label="Decrypting your details" />;
+  if (view.state === 'none') return <p className="muted">No private details were added for you.</p>;
+  if (view.state === 'locked') {
+    const mine = sealed?.wraps.some((w) => w.to === vault.snapshot().memberKeyId);
+    return (
+      <p className="pii-locked">
+        <IconLock size={16} />
+        {mine
+          ? view.message
+          : 'Your details are encrypted for your PG’s owner and managers. They will show here once an owner or manager next opens Nestly.'}
+      </p>
+    );
+  }
+  return <PiiList pii={view.pii} />;
+}
+
 function PiiList({ pii }: { pii: MemberPii }) {
   const [reveal, setReveal] = useState(false);
   const dash = <span className="muted">Not added</span>;
@@ -88,7 +110,9 @@ export default function ProfilePage() {
   const me = useMe();
   const { signOut } = useAuth();
   const navigate = useNavigate();
-  const profile = useAsync(() => membersApi.profile(), []);
+  const { version } = useVault();
+  // Refetched when keys change (e.g. this browser just unlocked), since the wraps may be new too.
+  const profile = useAsync(() => membersApi.profile(), [version]);
 
   const logout = async () => {
     await signOut();
@@ -133,11 +157,17 @@ export default function ProfilePage() {
         </Card>
       </div>
 
-      <Card title="Your details">
+      <Card
+        title={
+          <>
+            Your details <LockBadge text="Encrypted" />
+          </>
+        }
+      >
         <AsyncView state={profile} rows={2}>
           {(p) => (
             <div className="stack">
-              <PiiList pii={p.pii} />
+              <MyPii sealed={p.pii} />
               <dl className="kv">
                 {p.joinedOn && (
                   <>
@@ -152,7 +182,10 @@ export default function ProfilePage() {
                   </>
                 )}
               </dl>
-              <p className="small muted">Only you and your PG’s owner and managers can see these. To change them, ask your PG manager.</p>
+              <p className="small muted">
+                Only you and your PG’s owner and managers can read these: they are encrypted in the browser, and Nestly’s servers
+                store only ciphertext. To change them, ask your PG manager.
+              </p>
             </div>
           )}
         </AsyncView>

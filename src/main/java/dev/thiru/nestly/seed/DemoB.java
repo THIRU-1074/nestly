@@ -19,10 +19,10 @@ import java.util.Random;
 final class DemoB {
     private DemoB() {}
 
-    static void seed(Sql sql, Deps deps, long pgId, Map<String, Long> members) {
+    static void seed(Sql sql, Deps deps, long pgId, Map<String, Long> members, DemoCrypto crypto) {
         bookings(sql, deps, pgId, members);
         tournaments(sql, deps, pgId, members);
-        chat(sql, deps, pgId, members);
+        chat(sql, deps, pgId, members, crypto);
     }
 
     // ------------------------------------------------------------------ hubs
@@ -105,7 +105,7 @@ final class DemoB {
 
     // ------------------------------------------------------------------ chat
 
-    private static void chat(Sql sql, Deps deps, long pgId, Map<String, Long> m) {
+    private static void chat(Sql sql, Deps deps, long pgId, Map<String, Long> m, DemoCrypto crypto) {
         Instant now = deps.now();
         long general = channel(sql, pgId, "GENERAL");
         long announcements = channel(sql, pgId, "ANNOUNCEMENTS");
@@ -137,9 +137,11 @@ final class DemoB {
                 .orElseThrow();
         sql.update("INSERT INTO chat_members (channel_id, member_id) VALUES (?,?)", dm, r1);
         sql.update("INSERT INTO chat_members (channel_id, member_id) VALUES (?,?)", dm, r2);
-        message(sql, pgId, dm, r1, now.minus(Duration.ofMinutes(170)), "Bro, can you lend me your HDMI cable for the PS5?");
-        message(sql, pgId, dm, r2, now.minus(Duration.ofMinutes(160)), "Sure, it's in my drawer. Take it after 7.");
-        long last = message(sql, pgId, dm, r1, now.minus(Duration.ofMinutes(150)), "Thanks! Will return it tomorrow.");
+        // DMs are end-to-end encrypted with a channel key wrapped to both residents.
+        byte[] key = crypto.dmKey(sql, dm, r1, r2);
+        message(sql, pgId, dm, r1, now.minus(Duration.ofMinutes(170)), crypto.dmBody(key, "Bro, can you lend me your HDMI cable for the PS5?"));
+        message(sql, pgId, dm, r2, now.minus(Duration.ofMinutes(160)), crypto.dmBody(key, "Sure, it's in my drawer. Take it after 7."));
+        long last = message(sql, pgId, dm, r1, now.minus(Duration.ofMinutes(150)), crypto.dmBody(key, "Thanks! Will return it tomorrow."));
         // Karthik (r2) has not read the latest DM yet; Arjun (r1) has.
         sql.update("UPDATE chat_members SET last_read_id = ? WHERE channel_id = ? AND member_id = ?", last, dm, r1);
     }

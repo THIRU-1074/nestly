@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiru.nestly.TestApp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -98,7 +99,9 @@ class LaneBIsolationTest extends LaneBTest {
         }
         bodies.add(post(SRV_RESIDENT, "/api/chat/dm", Map.of("memberId", memberId(SRV_RESIDENT, "SRV-0007"))).status(200).text());
         bodies.add(get(SRV_MANAGER, "/api/manage/audit?limit=500").status(200).text());
-        for (String body : bodies) {
+        for (String raw : bodies) {
+            // DM bodies and key wraps are base64 ciphertext, which may contain "+91" by chance.
+            String body = TestApp.withoutCiphertext(raw);
             assertFalse(body.contains("9840"), body);
             assertFalse(body.contains("+91"), body);
             assertFalse(body.contains("@example.com"), body);

@@ -1,10 +1,20 @@
 import type { MemberAdmin } from '../../../api/types';
 import { Avatar, StatusChip } from '../../../components/Bits';
 import { IconChevronRight } from '../../../components/Icons';
+import type { PiiView } from '../../../crypto/hooks';
 import { ROLE_LABEL } from '../../../lib/roles';
+import { PiiCell } from './PiiBits';
 
 /** Members as a table on desktop; rows become cards on phones (see .rtable in manage.css). */
-export function MemberTable({ members, onOpen }: { members: MemberAdmin[]; onOpen: (m: MemberAdmin) => void }) {
+export function MemberTable({
+  members,
+  pii,
+  onOpen,
+}: {
+  members: MemberAdmin[];
+  pii: Map<number, PiiView>;
+  onOpen: (m: MemberAdmin) => void;
+}) {
   return (
     <div className="table-wrap">
       <table className="table rtable">
@@ -43,7 +53,7 @@ export function MemberTable({ members, onOpen }: { members: MemberAdmin[]; onOpe
                 <StatusChip status={m.status} />
               </td>
               <td data-label="Phone" className="nowrap">
-                {m.pii.phone || <span className="muted">—</span>}
+                <PiiCell view={pii.get(m.id)} field="phone" />
               </td>
               <td className="rtable__action">
                 <button type="button" className="icon-btn" onClick={() => onOpen(m)} aria-label={`Open ${m.fullName}`}>

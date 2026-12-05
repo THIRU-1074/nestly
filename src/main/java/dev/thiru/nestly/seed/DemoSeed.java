@@ -1,6 +1,7 @@
 package dev.thiru.nestly.seed;
 
 import dev.thiru.nestly.core.Deps;
+import dev.thiru.nestly.features.keys.Keys;
 import dev.thiru.nestly.features.pg.PgSettings;
 import dev.thiru.nestly.features.pg.Pgs;
 import in.jolt.auth.PasswordHasher;
@@ -14,7 +15,9 @@ import java.util.Map;
  * Seeds two demo PGs into an empty database (the free Render disk resets on every deploy, so the
  * demo is always fresh). Two PGs make tenant isolation visible: SRV members never see GRN data.
  * All demo accounts use {@link #PASSWORD}; device binding is real, so the first browser to sign in
- * claims each account.
+ * claims each account. Encryption is real too ({@link DemoCrypto}): every member has a key wrapped
+ * with the demo password, each PG has a key granted to its owner (and SRV's manager) with a fixed
+ * demo recovery code, and PII, proof files and the demo DM are stored as ciphertext.
  */
 public final class DemoSeed {
     public static final String PASSWORD = "nestly-demo";
@@ -22,10 +25,13 @@ public final class DemoSeed {
 
     private final Deps deps;
     private final Pgs pgs;
+    private final Keys keys;
+    private DemoCrypto crypto;
 
-    public DemoSeed(Deps deps, Pgs pgs) {
+    public DemoSeed(Deps deps, Pgs pgs, Keys keys) {
         this.deps = deps;
         this.pgs = pgs;
+        this.keys = keys;
     }
 
     public void seedIfEmpty() {
@@ -34,9 +40,11 @@ public final class DemoSeed {
             return;
         }
         String hash = PasswordHasher.hash(PASSWORD);
+        crypto = new DemoCrypto(deps, keys);
         deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
             long srv = pg(sql, "SRV", "Sunrise Residency", "#0F766E", "Chennai",
                     "12, 3rd Cross St, Thoraipakkam, OMR, Chennai", "sunrisepg@okaxis", "SunriseNest-5G", "stay@sunrise");
+            crypto.newPg(srv);
             Map<String, Long> m = new LinkedHashMap<>();
             m.put("owner", member(sql, srv, "Ramesh Kumar", "Ramesh", "PG_OWNER", hash, 0, "9840000001"));
             m.put("manager", member(sql, srv, "Priya Natarajan", "Priya", "PG_MANAGER", hash, 0, "9840000002"));
@@ -63,11 +71,15 @@ public final class DemoSeed {
             allot(sql, srv, m.get("r4"), a102);
             allot(sql, srv, m.get("r5"), b201);
             allot(sql, srv, m.get("r6"), a102);
-            DemoA.seed(sql, deps, srv, m);
-            DemoB.seed(sql, deps, srv, m);
+            // The owner holds the PG key; the manager gets a grant, as an owner's browser would give.
+            crypto.finishPg(sql, srv, m.get("owner"), DemoCrypto.SRV_RECOVERY);
+            crypto.grant(sql, srv, m.get("manager"), m.get("owner"));
+            DemoA.seed(sql, deps, srv, m, crypto);
+            DemoB.seed(sql, deps, srv, m, crypto);
 
             long grn = pg(sql, "GRN", "Green Nest Women's PG", "#7C3AED", "Chennai",
                     "4, Lake View Rd, Velachery, Chennai", "greennest@oksbi", "GreenNest", "green@123");
+            crypto.newPg(grn);
             Map<String, Long> g = new LinkedHashMap<>();
             g.put("owner", member(sql, grn, "Lakshmi Devi", "Lakshmi", "PG_OWNER", hash, 0, "9840000101"));
             g.put("r1", member(sql, grn, "Divya Shankar", "Divya", "RESIDENT", hash, 8000, "9840000111"));
@@ -75,10 +87,13 @@ public final class DemoSeed {
             long g1 = room(sql, grn, "G-1", 0, "AC", 2, 8000);
             allot(sql, grn, g.get("r1"), g1);
             allot(sql, grn, g.get("r2"), g1);
-            DemoC.seed(sql, deps, pgs, srv, m, grn, g);
+            crypto.finishPg(sql, grn, g.get("owner"), DemoCrypto.GRN_RECOVERY);
+            DemoC.seed(sql, deps, pgs, srv, m, grn, g, crypto);
             return null;
         });
-        LOG.log(Level.INFO, "Demo data seeded: SRV-0001..SRV-0009 and GRN-0001..GRN-0003, password " + PASSWORD);
+        crypto = null;
+        LOG.log(Level.INFO, "Demo data seeded: SRV-0001..SRV-0009 and GRN-0001..GRN-0003 (demo password and demo"
+                + " recovery codes are documented in DemoSeed / DemoCrypto; PII, files and DMs are end-to-end encrypted)");
     }
 
     private long pg(Sql sql, String code, String name, String accent, String city, String address, String upi, String wifi, String wifiPw) {
@@ -101,10 +116,8 @@ public final class DemoSeed {
                                 + " VALUES (?,?,?,?,?,'ACTIVE',?,?,?,?)",
                         pgId, code, full, display, role, hash, rent, deps.today().minusMonths(3).toString(), deps.nowText())
                 .orElseThrow();
-        sql.update(
-                "INSERT INTO member_pii (member_id, pg_id, phone, email, home_address, emergency_contact, id_proof_type, id_proof_number)"
-                        + " VALUES (?,?,?,?,?,?,?,?)",
-                id, pgId, "+91 " + phone, display.toLowerCase() + "@example.com", "Home town address of " + full,
+        crypto.memberKey(sql, pgId, id, PASSWORD);
+        crypto.pii(sql, pgId, id, "+91 " + phone, display.toLowerCase() + "@example.com", "Home town address of " + full,
                 "Parent: +91 98" + phone.substring(2), "Aadhaar", "XXXX-XXXX-" + phone.substring(6));
         return id;
     }

@@ -29,7 +29,7 @@ public final class RegistryB {
         ChatStreams streams = new ChatStreams();
         // Device approved/reset, member deactivated/re-invited: drop their live streams now.
         core.devices().onSessionsEnded(streams::closeAll);
-        new ChatRoutes(deps, new Chat(deps), tickets, streams).register(api);
+        new ChatRoutes(deps, new Chat(deps, core.keys()), core.keys(), tickets, streams).register(api);
         core.app().every("chat-ticket-purge", Duration.ofMinutes(1), tickets::purge);
 
         new AuditRoutes(deps).register(api);

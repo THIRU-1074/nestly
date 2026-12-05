@@ -30,9 +30,9 @@ final class DemoC {
 
     private DemoC() {}
 
-    static void seed(Sql sql, Deps deps, Pgs pgs, long srv, Map<String, Long> m, long grn, Map<String, Long> g) {
+    static void seed(Sql sql, Deps deps, Pgs pgs, long srv, Map<String, Long> m, long grn, Map<String, Long> g, DemoCrypto crypto) {
         Finance finance = new Finance(deps, new Rent(deps));
-        sunriseUtilities(sql, deps, pgs, srv, m);
+        sunriseUtilities(sql, deps, pgs, srv, m, crypto);
         sunriseBills(sql, deps, finance, srv, m);
         sunriseInventory(sql, deps, finance, srv, m);
         greenNest(sql, deps, pgs, finance, grn, g);
@@ -60,7 +60,7 @@ final class DemoC {
 
     // ------------------------------------------------------------------ Sunrise: tags, EB
 
-    private static void sunriseUtilities(Sql sql, Deps deps, Pgs pgs, long pg, Map<String, Long> m) {
+    private static void sunriseUtilities(Sql sql, Deps deps, Pgs pgs, long pg, Map<String, Long> m, DemoCrypto crypto) {
         tags(sql, deps, pg, "A-101", "ATTACHED_BATH", "BALCONY", "GEYSER", "WARDROBE", "FURNISHED");
         tags(sql, deps, pg, "A-102", "COMMON_BATH", "WINDOW", "WARDROBE", "SEMI_FURNISHED");
         tags(sql, deps, pg, "B-201", "ATTACHED_BATH", "WINDOW", "STUDY_TABLE", "WIFI_STRONG", "FURNISHED");
@@ -91,10 +91,7 @@ final class DemoC {
                 rs -> new Due(rs.getLong(1), rs.getLong(2), rs.getInt(3)), pg, last.toString());
         String paidOn = last.atEndOfMonth().toString();
         for (Due d : dues) {
-            long file = sql.insert(
-                            "INSERT INTO files (pg_id, uploaded_by, content_type, size, data, created_at) VALUES (?,?,?,?,?,?)",
-                            pg, d.memberId(), "image/png", PNG.length, PNG, deps.nowText())
-                    .orElseThrow();
+            long file = crypto.file(sql, pg, d.memberId(), "image/png", "eb-payment.png", PNG);
             sql.update(
                     "INSERT INTO rent_payments (pg_id, due_id, member_id, amount, method, utr, paid_on, proof_file_id, status,"
                             + " reviewed_by, reviewed_at, created_at) VALUES (?,?,?,?,'UPI',?,?,?,'APPROVED',?,?,?)",

@@ -9,6 +9,7 @@ import { ROLE_LABEL } from '../lib/roles';
 import { navFor, tabsFor, type NavItem } from '../nav';
 import { Avatar, Badge } from './Bits';
 import { IconGrid, IconLogout } from './Icons';
+import { KeyBanner, KeyMaintenance } from './Lock';
 import { Loading } from './States';
 
 function BrandMark({ name }: { name: string }) {
@@ -154,6 +155,8 @@ export function Layout() {
           )}
         </header>
         <main id="main" ref={mainRef} className="content" tabIndex={-1}>
+          <KeyMaintenance />
+          <KeyBanner />
           <Suspense fallback={<Loading rows={4} />}>
             <Outlet />
           </Suspense>

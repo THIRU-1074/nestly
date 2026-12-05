@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.thiru.nestly.crypto.E2e;
 import in.jolt.test.JoltTest;
 import java.time.Duration;
 import java.util.List;
@@ -133,10 +134,94 @@ class ChatTest extends LaneBTest {
         post(VICKY, "/api/chat/dm", Map.of("memberId", grnMember)).status(404);
 
         // The new DM is listed first among DMs once it has the latest activity.
-        post(NAVEEN, "/api/chat/channels/" + id + "/messages", Map.of("body", "Hey Vicky")).status(201);
+        sendDm(NAVEEN, id, "Hey Vicky").status(201);
         Map<String, Object> listed = channel(VICKY, "DM");
         assertEquals(id, num(listed.get("id")));
         assertEquals(1L, num(listed.get("unread")));
+        assertEquals("Hey Vicky", readDm(VICKY, "nestly-demo", id, map(listed.get("lastMessage"))));
+    }
+
+    @Test
+    void dmBodiesAreCiphertextOnly() {
+        long dm = channelId(ARJUN, "DM");
+        String path = "/api/chat/channels/" + dm + "/messages";
+        // Plaintext, a bad envelope, or a key generation that does not exist: all refused.
+        assertTrue(errors(post(ARJUN, path, Map.of("body", "hello in the clear"))).containsKey("body"));
+        assertTrue(errors(post(ARJUN, path, Map.of("body", "{\"v\":1,\"k\":1,\"iv\":\"x\",\"ct\":\"y\"}"))).containsKey("body"));
+        String sealedForGen9 = t.deps().toJson(dev.thiru.nestly.crypto.E2e.seal(new byte[32], "hi".getBytes(), 9));
+        assertTrue(errors(post(ARJUN, path, Map.of("body", sealedForGen9))).containsKey("body"));
+
+        Map<String, Object> sent = obj(sendDm(ARJUN, dm, "meet at the gate at 9").status(201));
+        assertEquals(true, sent.get("encrypted"));
+        assertFalse(((String) sent.get("body")).contains("gate"));
+        String stored = t.deps().db().queryOne("SELECT body FROM chat_messages WHERE id = ?", rs -> rs.getString(1),
+                num(sent.get("id"))).orElseThrow();
+        assertFalse(stored.contains("gate"), stored);
+        assertEquals("meet at the gate at 9", readDm(KARTHIK, "nestly-demo", dm, sent));
+        // Demo history decrypts for both participants too.
+        List<Map<String, Object>> history = list(get(KARTHIK, path).status(200));
+        assertEquals("Bro, can you lend me your HDMI cable for the PS5?", readDm(KARTHIK, "nestly-demo", dm, history.get(0)));
+        // #general stays plaintext and is marked so.
+        long general = channelId(ARJUN, "GENERAL");
+        assertEquals(false, obj(post(ARJUN, "/api/chat/channels/" + general + "/messages", Map.of("body", "hi all"))
+                .status(201)).get("encrypted"));
+    }
+
+    @Test
+    void dmKeyEndpointRules() {
+        long dm = channelId(ARJUN, "DM");
+        String keysPath = "/api/chat/channels/" + dm + "/keys";
+        String arjunPub = t.memberPublicKey(ARJUN);
+        Map<String, Object> mine = Map.of("memberId", dbMemberId(ARJUN), "memberKeyId",
+                dev.thiru.nestly.crypto.E2e.keyId(arjunPub), "wrap", dev.thiru.nestly.crypto.E2e.wrap(new byte[32], arjunPub));
+        // Not a participant: 404. #general has no keys: 409. A new generation needs both wraps: 422.
+        problem(post(VICKY, keysPath, Map.of("gen", 2, "wraps", List.of(mine))), 404, "NOT_FOUND");
+        problem(post(ARJUN, "/api/chat/channels/" + channelId(ARJUN, "GENERAL") + "/keys", Map.of("gen", 1, "wraps", List.of(mine))),
+                409, "INVALID_STATE");
+        assertTrue(errors(post(ARJUN, keysPath, Map.of("gen", 2, "wraps", List.of(mine)))).containsKey("wraps"));
+        // Skipping a generation, or a wrap for a stale key id: 409.
+        problem(post(ARJUN, keysPath, Map.of("gen", 5, "wraps", List.of(mine))), 409, "CONFLICT");
+        Map<String, Object> stale = Map.of("memberId", dbMemberId(ARJUN), "memberKeyId", "0".repeat(32),
+                "wrap", dev.thiru.nestly.crypto.E2e.wrap(new byte[32], arjunPub));
+        problem(post(ARJUN, keysPath, Map.of("gen", 1, "wraps", List.of(stale))), 409, "CONFLICT");
+        // A wrap for someone outside the DM: 404.
+        Map<String, Object> outsider = Map.of("memberId", dbMemberId(VICKY), "memberKeyId", "0".repeat(32),
+                "wrap", dev.thiru.nestly.crypto.E2e.wrap(new byte[32], arjunPub));
+        problem(post(ARJUN, keysPath, Map.of("gen", 1, "wraps", List.of(outsider))), 404, "NOT_FOUND");
+    }
+
+    @Test
+    void reKeyedParticipantGetsTheChannelKeyFromThePeer() {
+        long dm = channelId(ARJUN, "DM");
+        long karthik = dbMemberId(KARTHIK);
+        // An admin issues Karthik a new invite (password reset): his key is forgotten; he re-joins with a new one.
+        String code = (String) obj(post(MANAGER, "/api/manage/members/" + karthik + "/invite", Map.of()).status(200)).get("inviteCode");
+        String karthikTok = (String) t.http().post("/api/auth/join").header("Sec-Fetch-Site", "same-origin")
+                .json(Map.of("inviteCode", code, "password", "karthik-new-pass", "device", t.proof("karthik-2"),
+                        "memberKey", t.newMemberKey("karthik-2", "karthik-new-pass")))
+                .expect(200).json(Map.class).get("accessToken");
+        // Arjun's maintenance lists the re-wrap and does it.
+        Map<String, Object> todo = obj(get(ARJUN, "/api/keys/maintenance").status(200));
+        List<Map<String, Object>> dms = maps(todo.get("dms"));
+        assertEquals(1, dms.size(), todo.toString());
+        Map<String, Object> job = dms.get(0);
+        assertEquals(dm, num(job.get("channelId")));
+        assertEquals(karthik, num(job.get("memberId")));
+        byte[] channelKey = dev.thiru.nestly.crypto.E2e.unwrap(
+                t.deps().fromJson(t.deps().toJson(job.get("myWrap")), dev.thiru.nestly.crypto.E2e.KeyWrap.class), t.unlock(ARJUN));
+        Map<String, Object> key = map(job.get("key"));
+        post(ARJUN, "/api/chat/channels/" + dm + "/keys", Map.of("gen", num(job.get("gen")), "wraps", List.of(Map.of(
+                "memberId", karthik, "memberKeyId", key.get("keyId"),
+                "wrap", dev.thiru.nestly.crypto.E2e.wrap(channelKey, (String) key.get("publicKey")))))).status(200);
+        assertTrue(maps(obj(get(ARJUN, "/api/keys/maintenance").status(200)).get("dms")).isEmpty());
+        // Karthik reads the old history with his new key.
+        Map<String, Object> first = list(t.as(karthikTok, t.http().get("/api/chat/channels/" + dm + "/messages")).expect(200)).get(0);
+        E2e.Sealed s = t.deps().fromJson((String) first.get("body"), E2e.Sealed.class);
+        Map<String, Object> ch = list(t.as(karthikTok, t.http().get("/api/chat/channels")).expect(200)).stream()
+                .filter(c -> num(c.get("id")) == dm).findFirst().orElseThrow();
+        Map<String, Object> wrap = maps(map(ch.get("keys")).get("mine")).get(0);
+        byte[] k2 = E2e.unwrap(t.deps().fromJson(t.deps().toJson(wrap.get("wrap")), E2e.KeyWrap.class), t.keyOf("karthik-2"));
+        assertEquals("Bro, can you lend me your HDMI cable for the PS5?", new String(E2e.open(k2, s), java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** Opens the stream with {@code ticket} while {@code poster} keeps posting until it returns. */
@@ -256,7 +341,7 @@ class ChatTest extends LaneBTest {
         long general = channelId(ARJUN, "GENERAL");
         String ticket = ticket(VICKY);
         JoltTest.Result stream = streamWhile(ticket, () -> {
-            post(ARJUN, "/api/chat/channels/" + dm + "/messages", Map.of("body", "secret dm"));
+            sendDm(ARJUN, dm, "secret dm");
             post(ARJUN, "/api/chat/channels/" + general + "/messages", Map.of("body", "public note"));
         });
         List<JoltTest.Event> events = stream.events();

@@ -69,27 +69,41 @@ class ReviewFixesTest extends LaneBTest {
         String path = "/api/manage/members/" + id(ARJUN);
         assertTrue(errors(patch(MANAGER, path, Map.of("monthlyRent", -1))).containsKey("monthlyRent"));
         assertTrue(errors(patch(MANAGER, path, Map.of("monthlyRent", 1_000_001))).containsKey("monthlyRent"));
-        assertTrue(errors(patch(MANAGER, path, Map.of("email", "a".repeat(121)))).containsKey("email"));
-        assertTrue(errors(patch(MANAGER, path, Map.of("idProofNumber", "9".repeat(41)))).containsKey("idProofNumber"));
-        assertTrue(errors(patch(MANAGER, path, Map.of("emergencyContact", "x".repeat(121)))).containsKey("emergencyContact"));
-        assertTrue(errors(patch(MANAGER, path, Map.of("idProofType", "x".repeat(41)))).containsKey("idProofType"));
-        Map<String, Object> ok = obj(patch(MANAGER, path, Map.of("monthlyRent", 9000, "email", "arjun@example.com")).status(200));
+        // Plaintext PII is refused outright: format checks moved to the browser, which encrypts it.
+        assertTrue(errors(patch(MANAGER, path, Map.of("email", "arjun@example.com"))).containsKey("email"));
+        assertTrue(errors(patch(MANAGER, path, Map.of("idProofNumber", "1234"))).containsKey("idProofNumber"));
+        // Encrypted PII keeps a size limit, and must be wrapped to the PG key / the member's current key.
+        String pg = t.pgPublicKey(ARJUN);
+        String arjunKey = t.memberPublicKey(ARJUN);
+        var huge = t.sealPii(pg, arjunKey, Map.of("homeAddress", "x".repeat(5_000)));
+        assertTrue(errors(patch(MANAGER, path, Map.of("pii", huge))).containsKey("pii.sealed"));
+        var wrongPg = t.sealPii(arjunKey, null, Map.of("phone", "+91 90000 00000"));
+        assertTrue(errors(patch(MANAGER, path, Map.of("pii", wrongPg))).containsKey("pii.pgWrap"));
+        var wrongMember = t.sealPii(pg, t.memberPublicKey(KARTHIK), Map.of("phone", "+91 90000 00000"));
+        assertTrue(errors(patch(MANAGER, path, Map.of("pii", wrongMember))).containsKey("pii.memberWrap"));
+        Map<String, Object> ok = obj(patch(MANAGER, path, Map.of("monthlyRent", 9000,
+                "pii", t.sealPii(pg, arjunKey, Map.of("email", "arjun.new@example.com")))).status(200));
         assertEquals(9000L, num(ok.get("monthlyRent")));
-        assertEquals("arjun@example.com", map(ok.get("pii")).get("email"));
+        assertFalse(t.deps().toJson(ok).contains("arjun.new"));
+        // Arjun opens it with his own key; the manager with the PG key from their grant.
+        assertEquals("arjun.new@example.com", t.openPii(map(ok.get("pii")), t.unlock(ARJUN)).get("email"));
+        assertEquals("arjun.new@example.com", t.openPii(map(ok.get("pii")), t.pgPrivate(MANAGER, t.unlock(MANAGER))).get("email"));
     }
 
     // ------------------------------------------------------------------ C7 invites
 
     private JoltTest.Result join(String code, String device) {
         return t.http().post("/api/auth/join").header("Sec-Fetch-Site", "same-origin")
-                .json(Map.of("inviteCode", code, "password", "new-password-1", "device", t.proof(device)))
+                .json(Map.of("inviteCode", code, "password", "new-password-1", "device", t.proof(device),
+                        "memberKey", t.newMemberKey(device, "new-password-1")))
                 .send();
     }
 
     @Test
     void invitedMemberCanBeDeactivatedAndJoinNeedsInvitedStatus() {
         Map<String, Object> created = obj(post(MANAGER, "/api/manage/members",
-                Map.of("fullName", "Ravi Kumar", "role", "RESIDENT", "phone", "9876543210", "monthlyRent", 8000)).status(201));
+                Map.of("fullName", "Ravi Kumar", "role", "RESIDENT", "monthlyRent", 8000,
+                        "pii", t.sealPii(t.pgPublicKey(MANAGER), null, Map.of("phone", "9876543210")))).status(201));
         String code = (String) created.get("inviteCode");
         long rid = num(map(created.get("member")).get("id"));
         assertEquals("INVITED", map(created.get("member")).get("status"));

@@ -4,7 +4,10 @@ import { membersApi } from '../../../api/members';
 import type { Me, MemberAdmin } from '../../../api/types';
 import { Avatar, Chip, StatusChip } from '../../../components/Bits';
 import { IconEdit, IconPhone, IconRefresh, IconUser } from '../../../components/Icons';
+import { LockBadge } from '../../../components/Lock';
 import { ConfirmDialog, Modal } from '../../../components/Modal';
+import type { PiiView } from '../../../crypto/hooks';
+import { PiiDetails } from './PiiBits';
 import { useAction } from '../../../hooks/useAction';
 import { formatDate, money } from '../../../lib/format';
 import { ROLE_LABEL } from '../../../lib/roles';
@@ -14,6 +17,7 @@ type Pending = 'deactivate' | 'reactivate' | 'invite' | 'reset' | null;
 
 export function MemberDetailModal({
   member,
+  pii,
   me,
   onClose,
   onEdit,
@@ -21,6 +25,7 @@ export function MemberDetailModal({
   onInvite,
 }: {
   member: MemberAdmin;
+  pii: PiiView;
   me: Me;
   onClose: () => void;
   onEdit: () => void;
@@ -30,7 +35,6 @@ export function MemberDetailModal({
   const { busy, run } = useAction();
   const [pending, setPending] = useState<Pending>(null);
   const m = member;
-  const pii = m.pii;
 
   const confirm = async () => {
     const action = pending;
@@ -47,7 +51,7 @@ export function MemberDetailModal({
     } else if (action === 'invite') {
       const out = await run(() => membersApi.regenerateInvite(m.id));
       if (out) {
-        onChanged({ ...m, status: 'INVITED', deviceLabel: null });
+        onChanged({ ...m, status: 'INVITED', deviceLabel: null, key: null });
         onInvite(out.inviteCode);
       }
     } else if (action === 'reset') {
@@ -86,19 +90,13 @@ export function MemberDetailModal({
         </dl>
 
         <section className="manage-pii" aria-label="Private details">
-          <h3 className="section-title">Private details</h3>
-          <dl className="kv">
-            <dt>Phone</dt>
-            <dd>{pii.phone ? <a href={`tel:${pii.phone.replace(/\s/g, '')}`}>{pii.phone}</a> : '—'}</dd>
-            <dt>Email</dt>
-            <dd>{pii.email || '—'}</dd>
-            <dt>Home address</dt>
-            <dd className="pre-line">{pii.homeAddress || '—'}</dd>
-            <dt>Emergency contact</dt>
-            <dd>{pii.emergencyContact || '—'}</dd>
-            <dt>ID proof</dt>
-            <dd>{pii.idProofType ? `${pii.idProofType}${pii.idProofNumber ? ` · ${pii.idProofNumber}` : ''}` : '—'}</dd>
-          </dl>
+          <h3 className="section-title">
+            Private details <LockBadge text="End-to-end encrypted" />
+          </h3>
+          <PiiDetails view={pii} />
+          {m.status === 'ACTIVE' && pii.state === 'ok' && !m.key && (
+            <p className="small muted">They have not set up their own key yet, so only owners and managers can read these for now.</p>
+          )}
         </section>
 
         {manageable ? (
@@ -171,6 +169,10 @@ export function MemberDetailModal({
             <p>
               This <strong>resets {m.displayName}’s password and devices</strong> and signs them out. They must join again with
               the new code.
+            </p>
+            <p>
+              Their encryption key is reset too. Their private details and direct messages are handed to their new key
+              automatically the next time an owner, a manager or the other person in each chat opens Nestly.
             </p>
             <p>Any earlier invite code stops working.</p>
           </>
