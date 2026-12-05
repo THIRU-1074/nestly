@@ -52,7 +52,7 @@ final class DemoA {
         comment(sql, pg, tap, m.get("r2"), "Thanks, I will keep the bathroom unlocked.", null, ago(deps, Duration.ofHours(22)));
 
         String resolvedAt = ago(deps, Duration.ofDays(1));
-        long food = complaint(sql, pg, m.get("r3"), m.get("kitchen"), "FOOD", "Sambar too salty on Tuesday",
+        long food = complaint(sql, pg, m.get("r3"), m.get("manager"), "FOOD", "Sambar too salty on Tuesday",
                 "Lunch sambar was very salty.", "LOW", "RESOLVED", ago(deps, Duration.ofDays(4)), resolvedAt);
         comment(sql, pg, food, m.get("manager"), "Shared with the kitchen team.", "IN_PROGRESS", ago(deps, Duration.ofDays(3)));
         comment(sql, pg, food, m.get("manager"), "Recipe adjusted; please confirm it is better now.", "RESOLVED", resolvedAt);

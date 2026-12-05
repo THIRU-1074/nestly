@@ -101,18 +101,12 @@ public final class MemberRoutes {
             Ctx ctx = Ctx.of(req).requirePgAdmin();
             CreateReq in = Http.body(req, CreateReq.class);
             String role = in.role() == null ? "RESIDENT" : in.role();
-            Http.Validation.start()
+            Http.Validation v = Http.Validation.start()
                     .notBlank("fullName", in.fullName())
-                    .maxLen("fullName", in.fullName(), 80)
-                    .maxLen("displayName", in.displayName(), 40)
                     .check(List.of("RESIDENT", "PG_MANAGER", "KITCHEN_STAFF").contains(role), "role", "must be RESIDENT, PG_MANAGER or KITCHEN_STAFF")
-                    .matches("phone", Http.trim(in.phone()), PHONE, "must be a phone number")
-                    .maxLen("email", in.email(), 120)
-                    .maxLen("homeAddress", in.homeAddress(), 300)
-                    .maxLen("emergencyContact", in.emergencyContact(), 120)
-                    .maxLen("idProofNumber", in.idProofNumber(), 40)
-                    .range("monthlyRent", in.monthlyRent() == null ? 0 : in.monthlyRent(), 0, 1_000_000)
-                    .validate();
+                    .matches("phone", Http.trim(in.phone()), PHONE, "must be a phone number");
+            validateFields(v, in);
+            v.validate();
             if (role.equals("PG_MANAGER") && ctx.role() != Role.PG_OWNER) {
                 throw ApiError.forbidden("Only the PG owner can add a manager");
             }
@@ -149,16 +143,24 @@ public final class MemberRoutes {
             MemberAdmin out = deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
                 MemberAdmin cur = admin(sql, ctx.pgId(), id);
                 guardEdit(ctx, cur);
-                Http.Validation v = Http.Validation.start()
-                        .maxLen("fullName", in.fullName(), 80)
-                        .maxLen("displayName", in.displayName(), 40)
-                        .maxLen("homeAddress", in.homeAddress(), 300);
+                if (id == ctx.memberId() && in.monthlyRent() != null && in.monthlyRent() != cur.monthlyRent()) {
+                    throw ApiError.forbidden("You cannot change your own rent");
+                }
+                Http.Validation v = Http.Validation.start();
+                validateFields(v, in);
                 if (in.phone() != null) {
                     v.matches("phone", Http.trim(in.phone()), PHONE, "must be a phone number");
                 }
+                boolean statusChange = in.status() != null && !in.status().equals(cur.status());
                 if (in.status() != null) {
                     v.check(in.status().equals("ACTIVE") || in.status().equals("INACTIVE"), "status", "must be ACTIVE or INACTIVE");
                     v.check(id != ctx.memberId(), "status", "you cannot change your own status");
+                }
+                if (statusChange && in.status().equals("ACTIVE") && !cur.status().equals("INVITED")) {
+                    boolean joined = sql.queryOne("SELECT password_hash IS NOT NULL FROM members WHERE id = ?",
+                                    rs -> rs.getBoolean(1), id)
+                            .orElse(false);
+                    v.check(joined, "status", "this member never joined; send a new invite instead");
                 }
                 if (in.role() != null && !in.role().equals(cur.role())) {
                     v.check(ctx.role() == Role.PG_OWNER && !cur.role().equals("PG_OWNER")
@@ -171,9 +173,15 @@ public final class MemberRoutes {
                                 + " monthly_rent = COALESCE(?, monthly_rent), role = COALESCE(?, role) WHERE id = ? AND pg_id = ?",
                         blankToNull(in.fullName()), blankToNull(in.displayName()), in.monthlyRent(),
                         in.role(), id, ctx.pgId());
-                if (in.status() != null && !in.status().equals(cur.status()) && !cur.status().equals("INVITED")) {
+                // INVITED -> ACTIVE happens only by joining; INVITED -> INACTIVE withdraws the invite.
+                boolean invitedToActive = cur.status().equals("INVITED") && "ACTIVE".equals(in.status());
+                if (statusChange && !invitedToActive) {
                     sql.update("UPDATE members SET status = ? WHERE id = ? AND pg_id = ?", in.status(), id, ctx.pgId());
                     if (in.status().equals("INACTIVE")) {
+                        if (cur.status().equals("INVITED")) {
+                            sql.update("UPDATE members SET invite_hash = NULL, invite_expires_at = NULL WHERE id = ? AND pg_id = ?",
+                                    id, ctx.pgId());
+                        }
                         rooms.vacate(sql, ctx, id);
                     }
                     deps.audit().log(sql, ctx.pgId(), ctx.memberId(), "MEMBER_" + in.status(), cur.memberCode());
@@ -218,6 +226,10 @@ public final class MemberRoutes {
         r.post("/manage/members/:id/reset-device", (req, res) -> {
             Ctx ctx = Ctx.of(req).requirePgAdmin();
             long id = Http.id(req, "id");
+            if (id == ctx.memberId()) {
+                // A self-reset would let the next sign-in bind any device without approval.
+                throw ApiError.forbidden("You cannot reset your own device; ask your approver");
+            }
             deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
                 MemberAdmin cur = admin(sql, ctx.pgId(), id);
                 guardEdit(ctx, cur);
@@ -255,6 +267,20 @@ public final class MemberRoutes {
             deps.db().update("UPDATE members SET password_hash = ? WHERE id = ?", PasswordHasher.hash(in.next()), ctx.memberId());
             res.status(204).send(new byte[0]);
         });
+    }
+
+    /** Length and range limits shared by create and PATCH (absent fields pass). */
+    private static void validateFields(Http.Validation v, CreateReq in) {
+        v.maxLen("fullName", in.fullName(), 80)
+                .maxLen("displayName", in.displayName(), 40)
+                .maxLen("email", in.email(), 120)
+                .maxLen("homeAddress", in.homeAddress(), 300)
+                .maxLen("emergencyContact", in.emergencyContact(), 120)
+                .maxLen("idProofType", in.idProofType(), 40)
+                .maxLen("idProofNumber", in.idProofNumber(), 40);
+        if (in.monthlyRent() != null) {
+            v.range("monthlyRent", in.monthlyRent(), 0, 1_000_000);
+        }
     }
 
     /** Managers may not edit the owner or other managers; nobody but the owner edits the owner. */

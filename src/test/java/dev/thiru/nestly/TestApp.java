@@ -57,11 +57,19 @@ public final class TestApp implements AutoCloseable {
     }
 
     public static TestApp start(Instant now) {
+        return start(now, cfg -> cfg);
+    }
+
+    /**
+     * Starts with a tweaked config, e.g. {@code cfg -> new AppConfig(..., List.of("10.0.0.0/8"), true)}.
+     * The base config seeds the demo data explicitly (DEMO_SEED defaults to false in production).
+     */
+    public static TestApp start(Instant now, java.util.function.UnaryOperator<AppConfig> tweak) {
         try {
             Path dir = Files.createTempDirectory("nestly-test");
-            AppConfig cfg = new AppConfig(
+            AppConfig cfg = tweak.apply(new AppConfig(
                     0, SECRET, "jdbc:sqlite:" + dir.resolve("t.db").toString().replace('\\', '/'),
-                    dir.resolve("no-static"), "admin@nestly.test", "admin-password-123", true, List.of());
+                    dir.resolve("no-static"), "admin@nestly.test", "admin-password-123", true, List.of(), false));
             MutableClock clock = new MutableClock(now);
             return new TestApp(Main.build(cfg, JoltConfig.defaults(), clock), dir, clock);
         } catch (java.io.IOException e) {

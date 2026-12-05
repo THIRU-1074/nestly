@@ -138,17 +138,25 @@ class ComplaintsTest {
         String manager = t.login("SRV-0002");
         long id = LaneA.id(create(r1));
         long kitchenId = LaneA.memberId(t, "SRV-0003");
+        long managerId = LaneA.memberId(t, "SRV-0002");
+        long ownerId = LaneA.memberId(t, "SRV-0001");
 
-        Map<String, Object> c = map(t.as(manager, t.http().post("/api/complaints/" + id + "/assign").json(Map.of("memberId", kitchenId))).expect(200));
-        assertEquals("SRV-0003", get(c, "assignee", "memberCode"));
+        Map<String, Object> c = map(t.as(manager, t.http().post("/api/complaints/" + id + "/assign").json(Map.of("memberId", managerId))).expect(200));
+        assertEquals("SRV-0002", get(c, "assignee", "memberCode"));
+        c = map(t.as(manager, t.http().post("/api/complaints/" + id + "/assign").json(Map.of("memberId", ownerId))).expect(200));
+        assertEquals("SRV-0001", get(c, "assignee", "memberCode"));
+        // Kitchen staff and residents are not assignees.
+        assertTrue(LaneA.map(t.as(manager, t.http().post("/api/complaints/" + id + "/assign")
+                .json(Map.of("memberId", kitchenId))).expect(422)).toString().contains("memberId"));
         t.as(manager, t.http().post("/api/complaints/" + id + "/assign")
                 .json(Map.of("memberId", LaneA.memberId(t, "SRV-0005")))).expect(422);
-        t.as(r1, t.http().post("/api/complaints/" + id + "/assign").json(Map.of("memberId", kitchenId))).expect(403);
+        t.as(r1, t.http().post("/api/complaints/" + id + "/assign").json(Map.of("memberId", managerId))).expect(403);
 
-        // The assignee can see the complaint, but only the raiser and admins may comment.
+        // Kitchen staff cannot see a resident's complaint.
         String kitchen = t.login("SRV-0003");
-        t.as(kitchen, t.http().get("/api/complaints/" + id)).expect(200);
-        t.as(kitchen, t.http().post("/api/complaints/" + id + "/comments").json(Map.of("body", "hi"))).expect(403);
+        t.as(kitchen, t.http().get("/api/complaints/" + id)).expect(404);
+        assertTrue(LaneA.list(t.as(kitchen, t.http().get("/api/complaints")).expect(200)).isEmpty());
+        t.as(kitchen, t.http().post("/api/complaints/" + id + "/comments").json(Map.of("body", "hi"))).expect(404);
 
         long othersFile = LaneA.file(t, "SRV-0005");
         t.as(r1, t.http().post("/api/complaints").json(Map.of("category", "OTHER", "title", "x", "priority", "LOW",

@@ -30,10 +30,12 @@ const QUICK = [
   { to: '/play', label: 'Play area', icon: <IconPlay /> },
 ];
 
-function QuickLinks() {
+function QuickLinks({ resident }: { resident: boolean }) {
+  // Meals is resident-only (owners/managers cannot opt in or out).
+  const items = resident ? QUICK : QUICK.filter((q) => q.to !== '/meals');
   return (
     <nav className="quick-links" aria-label="Shortcuts">
-      {QUICK.map((q) => (
+      {items.map((q) => (
         <Link key={q.to} to={q.to} className="quick-links__item">
           <span className="quick-links__icon">{q.icon}</span>
           {q.label}
@@ -69,6 +71,7 @@ export default function HomePage() {
   const me = useMe();
   const dash = useAsync(() => dashboardApi.get(), []);
   const admin = isAdmin(me.role);
+  const resident = me.role === 'RESIDENT';
 
   return (
     <div className="stack-lg">
@@ -85,7 +88,7 @@ export default function HomePage() {
       {dash.error ? (
         <>
           <ErrorState error={dash.error} onRetry={dash.reload} />
-          <QuickLinks />
+          <QuickLinks resident={resident} />
         </>
       ) : !dash.data ? (
         <Loading rows={4} />
@@ -97,10 +100,10 @@ export default function HomePage() {
               <AdminTiles d={dash.data} />
             </section>
           )}
-          {dash.data.myTodayMeals && <TodayMeals initial={dash.data.myTodayMeals} />}
+          {resident && dash.data.myTodayMeals && <TodayMeals initial={dash.data.myTodayMeals} />}
           <ResidentTiles d={dash.data} />
           <Announcements items={dash.data.announcements} />
-          <QuickLinks />
+          <QuickLinks resident={resident} />
         </>
       )}
     </div>

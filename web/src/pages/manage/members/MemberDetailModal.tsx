@@ -37,7 +37,11 @@ export function MemberDetailModal({
     if (action === 'deactivate' || action === 'reactivate') {
       const out = await run(
         () => membersApi.update(m.id, { status: action === 'deactivate' ? 'INACTIVE' : 'ACTIVE' }),
-        action === 'deactivate' ? `${m.displayName} deactivated` : `${m.displayName} reactivated`,
+        action === 'reactivate'
+          ? `${m.displayName} reactivated`
+          : m.status === 'INVITED'
+            ? `Invite for ${m.displayName} revoked`
+            : `${m.displayName} deactivated`,
       );
       if (out) onChanged(out);
     } else if (action === 'invite') {
@@ -113,9 +117,9 @@ export function MemberDetailModal({
               </button>
             )}
             {canChangeStatus(me, m) &&
-              (m.status === 'ACTIVE' ? (
+              (m.status === 'ACTIVE' || m.status === 'INVITED' ? (
                 <button type="button" className="btn btn--danger-ghost btn--sm" onClick={() => setPending('deactivate')}>
-                  Deactivate
+                  {m.status === 'INVITED' ? 'Revoke invite' : 'Deactivate'}
                 </button>
               ) : (
                 <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPending('reactivate')}>
@@ -130,14 +134,21 @@ export function MemberDetailModal({
 
       <ConfirmDialog
         open={pending === 'deactivate'}
-        title={`Deactivate ${m.displayName}?`}
+        title={m.status === 'INVITED' ? `Revoke ${m.displayName}’s invite?` : `Deactivate ${m.displayName}?`}
         message={
-          <>
-            <p>They are signed out at once, vacated from {m.room ? `room ${m.room}` : 'their room'} and can no longer sign in.</p>
-            <p>You can reactivate them later.</p>
-          </>
+          m.status === 'INVITED' ? (
+            <>
+              <p>Their invite code stops working at once and they are marked inactive.</p>
+              <p>You can reactivate them later and issue a new invite code.</p>
+            </>
+          ) : (
+            <>
+              <p>They are signed out at once, vacated from {m.room ? `room ${m.room}` : 'their room'} and can no longer sign in.</p>
+              <p>You can reactivate them later.</p>
+            </>
+          )
         }
-        confirmLabel="Deactivate"
+        confirmLabel={m.status === 'INVITED' ? 'Revoke invite' : 'Deactivate'}
         danger
         busy={busy}
         onConfirm={() => void confirm()}

@@ -5,6 +5,7 @@ import dev.thiru.nestly.core.Deps;
 import dev.thiru.nestly.features.audit.AuditRoutes;
 import dev.thiru.nestly.features.chat.Chat;
 import dev.thiru.nestly.features.chat.ChatRoutes;
+import dev.thiru.nestly.features.chat.ChatStreams;
 import dev.thiru.nestly.features.chat.StreamTickets;
 import dev.thiru.nestly.features.hubs.HubRoutes;
 import dev.thiru.nestly.features.tournaments.TournamentRoutes;
@@ -25,7 +26,10 @@ public final class RegistryB {
         new TournamentRoutes(deps, new Tournaments(deps, new SecureRandom())).register(api);
 
         StreamTickets tickets = new StreamTickets(deps.clock());
-        new ChatRoutes(deps, new Chat(deps), tickets).register(api);
+        ChatStreams streams = new ChatStreams();
+        // Device approved/reset, member deactivated/re-invited: drop their live streams now.
+        core.devices().onSessionsEnded(streams::closeAll);
+        new ChatRoutes(deps, new Chat(deps), tickets, streams).register(api);
         core.app().every("chat-ticket-purge", Duration.ofMinutes(1), tickets::purge);
 
         new AuditRoutes(deps).register(api);

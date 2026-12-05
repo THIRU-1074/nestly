@@ -67,6 +67,19 @@ export default function ChatPage() {
     [setChannels, reloadChannels, me.id],
   );
 
+  // Bumped after the stream reconnects so the open conversation refetches its latest page.
+  const [resync, setResync] = useState(0);
+  const onReconnect = useCallback(() => {
+    setResync((n) => n + 1);
+    // Refresh previews and unread counts in place (no loading state; a failure keeps the old list).
+    chatApi
+      .channels()
+      .then((list) => setChannels(() => list))
+      .catch(() => {
+        // The next poll or reconnect corrects it.
+      });
+  }, [setChannels]);
+
   const stream = useChatStream(
     useCallback(
       (m: ChatMessage) => {
@@ -76,6 +89,7 @@ export default function ChatPage() {
       [bump],
     ),
     channels.data !== undefined,
+    onReconnect,
   );
 
   // Keep the nav badge in step with the counts shown here.
@@ -143,7 +157,7 @@ export default function ChatPage() {
 
       <div className="chat__pane">
         {open ? (
-          <Conversation key={open.id} channel={open} me={me} subscribe={subscribe} onRead={onRead} onSent={bump} />
+          <Conversation key={open.id} channel={open} me={me} subscribe={subscribe} resync={resync} onRead={onRead} onSent={bump} />
         ) : openId !== null && channels.data ? (
           <div className="chat__placeholder">
             <EmptyState title="Chat not found" icon={<IconChat size={28} />}>

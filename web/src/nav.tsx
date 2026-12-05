@@ -73,7 +73,8 @@ const PLATFORM_ITEMS: NavItem[] = [
 export function navFor(role: Role): NavItem[] {
   if (role === 'PLATFORM_ADMIN') return PLATFORM_ITEMS;
   if (role === 'KITCHEN_STAFF') return KITCHEN_ITEMS;
-  if (isAdmin(role)) return [...RESIDENT_ITEMS, ...MANAGE_ITEMS];
+  // Admins get the resident screens except Meals: meal opt-in/out is resident-only on the server.
+  if (isAdmin(role)) return [...RESIDENT_ITEMS.filter((i) => i.to !== '/meals'), ...MANAGE_ITEMS];
   return RESIDENT_ITEMS;
 }
 

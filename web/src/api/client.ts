@@ -3,7 +3,8 @@
 // - The access token lives only in memory. The refresh token is the HttpOnly `nestly_rt` cookie
 //   (Path=/api/auth), so on boot and on any 401 the client calls POST /api/auth/refresh once,
 //   shares that single call between every concurrent caller, and retries the original request.
-//   The refresh token rotates, so two parallel refreshes would race; sharing one promise avoids it.
+//   The refresh token rotates, so two parallel refreshes would race; sharing one promise avoids it
+//   within a tab, and a Web Lock ('nestly-refresh') serialises refreshes across tabs.
 // - /api/auth is behind Jolt's Csrf.protect(): the browser's Sec-Fetch-Site / Origin headers are
 //   the proof for same-origin fetches, and if a `csrf` cookie exists its value is echoed in
 //   X-CSRF-Token as well.
@@ -116,6 +117,21 @@ export function buildUrl(path: string, query?: Query): string {
   }
   const qs = params.toString();
   return qs ? `${path}?${qs}` : path;
+}
+
+const REFRESH_LOCK = 'nestly-refresh';
+
+/**
+ * Runs a refresh while holding a cross-tab Web Lock, so two tabs never post the same rotating
+ * refresh cookie at once (the server's reuse detection would end the session). Each tab keeps
+ * its access token in memory, so a tab that waited still refreshes, just after the other tab
+ * finished and the browser holds the rotated cookie. Without Web Locks this falls back to the
+ * in-tab single flight in ApiClient.refresh().
+ */
+function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : undefined;
+  if (!locks || typeof locks.request !== 'function') return fn();
+  return locks.request(REFRESH_LOCK, { mode: 'exclusive' }, async (): Promise<T> => await fn()) as Promise<T>;
 }
 
 type SessionListener = (me: Me | null) => void;
@@ -234,7 +250,9 @@ export class ApiClient {
     if (!this.refreshing) {
       this.refreshing = (async () => {
         try {
-          const out = await this.request<AuthRes>('/api/auth/refresh', { method: 'POST', retry: false });
+          const out = await withRefreshLock(() =>
+            this.request<AuthRes>('/api/auth/refresh', { method: 'POST', retry: false }),
+          );
           this.setSession(out.accessToken, out.me);
           return true;
         } catch {

@@ -8,6 +8,7 @@ import dev.thiru.nestly.features.pg.Pgs;
 import dev.thiru.nestly.web.ApiError;
 import dev.thiru.nestly.web.Ctx;
 import dev.thiru.nestly.web.Http;
+import dev.thiru.nestly.web.Role;
 import in.jolt.Router;
 import in.jolt.db.DbException;
 import in.jolt.db.Sql;
@@ -68,14 +69,30 @@ public final class RentRoutes {
         return period;
     }
 
-    /** Approve/reject: only PENDING payments; records the reviewer and audits the decision. */
+    /**
+     * Approve/reject: only PENDING payments, never your own; approval may not take the due's
+     * approved total past its amount. Records the reviewer and audits the decision.
+     */
     private Rent.RentPayment decide(Ctx ctx, long id, boolean approve, String reason) {
         return deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
-            String status = sql.queryOne("SELECT status FROM rent_payments WHERE id = ? AND pg_id = ?",
-                            rs -> rs.getString(1), id, ctx.pgId())
+            record P(String status, long memberId, long dueId, int amount) {}
+            P cur = sql.queryOne("SELECT status, member_id, due_id, amount FROM rent_payments WHERE id = ? AND pg_id = ?",
+                            rs -> new P(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getInt(4)), id, ctx.pgId())
                     .orElseThrow(() -> ApiError.notFound("Payment"));
+            if (cur.memberId() == ctx.memberId()) {
+                throw ApiError.forbidden("You cannot review your own payment");
+            }
+            String status = cur.status();
             if (!status.equals("PENDING")) {
                 throw ApiError.conflict("INVALID_STATE", "This payment was already " + status.toLowerCase(Locale.ROOT));
+            }
+            if (approve) {
+                Rent.DueRow d = sql.queryOne(Rent.DUE_SELECT + " WHERE d.id = ? AND d.pg_id = ?", Rent::due, cur.dueId(), ctx.pgId())
+                        .orElseThrow(() -> ApiError.notFound("Due"));
+                if ((long) d.paid() + cur.amount() > d.amount()) {
+                    throw ApiError.conflict("INVALID_STATE", "Approving this payment would exceed the due: Rs "
+                            + d.paid() + " of Rs " + d.amount() + " is already approved");
+                }
             }
             sql.update(
                     "UPDATE rent_payments SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND pg_id = ?",
@@ -90,7 +107,7 @@ public final class RentRoutes {
 
     public void register(Router r) {
         r.get("/rent/me", (req, res) -> {
-            Ctx ctx = Ctx.of(req).requireMember();
+            Ctx ctx = Ctx.of(req).require(Role.RESIDENT, Role.PG_OWNER, Role.PG_MANAGER);
             Sql sql = deps.db();
             Map<Long, MemberPublic> members = deps.members().all(sql, ctx.pgId());
             List<Rent.DueRow> dues = rent.dues(sql, ctx.pgId(), ctx.memberId(), null);
@@ -107,7 +124,7 @@ public final class RentRoutes {
         });
 
         r.post("/rent/payments", (req, res) -> {
-            Ctx ctx = Ctx.of(req).requireMember();
+            Ctx ctx = Ctx.of(req).require(Role.RESIDENT, Role.PG_OWNER, Role.PG_MANAGER);
             PaymentReq in = Http.body(req, PaymentReq.class);
             String method = in.method();
             String utr = Http.trim(in.utr()).toUpperCase(Locale.ROOT);
@@ -134,6 +151,16 @@ public final class RentRoutes {
                             .orElseThrow(() -> ApiError.notFound("Due"));
                     if (d.paid() >= d.amount()) {
                         throw ApiError.conflict("INVALID_STATE", "This due is already paid");
+                    }
+                    long pending = sql.queryOne(
+                                    "SELECT COALESCE(SUM(amount), 0) FROM rent_payments WHERE due_id = ? AND pg_id = ? AND status = 'PENDING'",
+                                    rs -> rs.getLong(1), d.id(), ctx.pgId())
+                            .orElse(0L);
+                    long open = Math.max(0, d.amount() - d.paid() - pending);
+                    if (in.amount() > open) {
+                        throw new ApiError(422, null, "Validation failed", Map.of("amount", open == 0
+                                ? "the rest of this due is already awaiting approval"
+                                : "must be at most Rs " + open + " (the unpaid balance not already awaiting approval)"));
                     }
                     FileRoutes.requireOwned(sql, ctx, in.proofFileId());
                     long id = sql.insert(

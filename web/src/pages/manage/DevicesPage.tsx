@@ -1,5 +1,6 @@
 // Device-change approvals. A member signing in from an unknown browser creates a PENDING
 // request; approving it revokes their old device and ends its sessions.
+import { useMemo } from 'react';
 import { devicesApi } from '../../api/devices';
 import type { DeviceRequest } from '../../api/types';
 import { useMe } from '../../auth/AuthContext';
@@ -19,19 +20,24 @@ export default function DevicesPage() {
   const me = useMe();
   const badges = useBadges();
   const { busy, run } = useAction();
-  const pending = useAsync(() => devicesApi.list('PENDING'), []);
-  const recent = useAsync(
-    async () =>
-      (await devicesApi.list())
-        .filter((r) => r.status !== 'PENDING')
-        .sort((a, b) => (b.decidedAt ?? b.createdAt).localeCompare(a.decidedAt ?? a.createdAt))
-        .slice(0, RECENT_LIMIT),
-    [],
-  );
+  // One call: with no status the server returns every request (newest first). Split it here into
+  // the PENDING queue and the most recent decisions. The nav badge counts PENDING on its own.
+  const all = useAsync(() => devicesApi.list(), []);
+  const split = useMemo(() => {
+    if (!all.data) return undefined;
+    const waiting = all.data.filter((r) => r.status === 'PENDING').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const done = all.data
+      .filter((r) => r.status !== 'PENDING')
+      .sort((a, b) => (b.decidedAt ?? b.createdAt).localeCompare(a.decidedAt ?? a.createdAt))
+      .slice(0, RECENT_LIMIT);
+    return { waiting, done };
+  }, [all.data]);
+  const pending = { data: split?.waiting, error: all.error, loading: all.loading, reload: all.reload };
+  const recent = { data: split?.done, error: all.error, loading: all.loading, reload: all.reload };
 
   const decided = (r: DeviceRequest) => {
-    pending.setData((list) => list?.filter((x) => x.id !== r.id));
-    recent.setData((list) => [r, ...(list ?? [])].slice(0, RECENT_LIMIT));
+    // Replace the request in place so it moves from the queue to "Recent decisions".
+    all.setData((list) => (list ? [r, ...list.filter((x) => x.id !== r.id)] : [r]));
     badges.refresh();
   };
 

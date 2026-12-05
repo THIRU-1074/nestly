@@ -19,14 +19,18 @@ import java.util.concurrent.TimeUnit;
 /**
  * /api/chat: channels, DMs, messages, read markers and the live stream. The stream route is public
  * in {@link dev.thiru.nestly.web.Gate} because EventSource cannot send a bearer token; it
- * authenticates itself by consuming a one-time {@link StreamTickets ticket} and re-checking that
- * the member is still active. Each member listens on topic {@code m:<memberId>}.
+ * authenticates itself by consuming a one-time {@link StreamTickets ticket} and checking that the
+ * member and the ticket's device are still active, then re-checks periodically and is closed at
+ * once through {@link ChatStreams} when the member's sessions end. Each member listens on topic
+ * {@code m:<memberId>}.
  */
 public final class ChatRoutes {
     static final int MAX_BODY = 2000;
     static final int DEFAULT_LIMIT = 50;
     static final int MAX_LIMIT = 100;
     private static final long KEEP_ALIVE_SECONDS = 15;
+    /** How often an open stream re-checks that its member and device are still active. */
+    static final long RECHECK_SECONDS = 30;
 
     public record PostReq(String body) {}
 
@@ -37,12 +41,14 @@ public final class ChatRoutes {
     private final Deps deps;
     private final Chat chat;
     private final StreamTickets tickets;
+    private final ChatStreams streams;
     private final Hub<String> hub = Hub.create(64, 10_000, 0);
 
-    public ChatRoutes(Deps deps, Chat chat, StreamTickets tickets) {
+    public ChatRoutes(Deps deps, Chat chat, StreamTickets tickets, ChatStreams streams) {
         this.deps = deps;
         this.chat = chat;
         this.tickets = tickets;
+        this.streams = streams;
     }
 
     public static String topic(long memberId) {
@@ -140,38 +146,56 @@ public final class ChatRoutes {
 
         r.post("/chat/stream-ticket", (req, res) -> {
             Ctx ctx = Ctx.of(req).requireMember();
-            res.json(new TicketRes(tickets.issue(ctx.memberId(), ctx.pgId())));
+            res.json(new TicketRes(tickets.issue(ctx.memberId(), ctx.pgId(), ctx.deviceId())));
         });
 
         // Public in the Gate: authenticated here by the one-time ticket.
         r.get("/chat/stream", (req, res) -> {
             StreamTickets.Ticket t = tickets.consume(req.query("ticket"))
                     .orElseThrow(() -> new ApiError(401, null, "Invalid or expired stream ticket"));
-            boolean active = deps.db().queryOne(
-                            "SELECT 1 FROM members m JOIN pgs p ON p.id = m.pg_id"
-                                    + " WHERE m.id = ? AND m.pg_id = ? AND m.status = 'ACTIVE' AND p.status = 'ACTIVE'",
-                            rs -> rs.getInt(1), t.memberId(), t.pgId())
-                    .isPresent();
-            if (!active) {
-                throw new ApiError(401, "ACCOUNT_INACTIVE", "This account is not active");
+            // Register before checking, so a revocation that lands in between still closes it.
+            CountDownLatch gone = new CountDownLatch(1);
+            streams.add(t.memberId(), gone);
+            try {
+                if (!stillValid(t)) {
+                    throw new ApiError(401, "ACCOUNT_INACTIVE", "This account or device is no longer active");
+                }
+                stream(t, gone, res);
+            } finally {
+                streams.remove(t.memberId(), gone);
             }
-            stream(topic(t.memberId()), res);
         });
     }
 
     /**
-     * Streams the member's topic as SSE with the event name "message" (Hub.sse sends unnamed
-     * events, so the stream is built from res.sse() and hub.subscribe). A keep-alive comment goes
-     * out every 15 s; the handler returns when the client leaves or the hub drops a slow client.
+     * The ticket's session still stands: member and PG active, and the device the ticket was issued
+     * for is still the member's active device (the same rule {@link dev.thiru.nestly.web.Gate}
+     * applies to every REST call).
      */
-    private void stream(String topic, Response res) throws IOException {
+    private boolean stillValid(StreamTickets.Ticket t) {
+        return deps.db().queryOne(
+                        "SELECT 1 FROM members m JOIN pgs p ON p.id = m.pg_id"
+                                + " JOIN devices d ON d.member_id = m.id AND d.status = 'ACTIVE' AND d.id = ?"
+                                + " WHERE m.id = ? AND m.pg_id = ? AND m.status = 'ACTIVE' AND p.status = 'ACTIVE'",
+                        rs -> rs.getInt(1), t.deviceId(), t.memberId(), t.pgId())
+                .isPresent();
+    }
+
+    /**
+     * Streams the member's topic as SSE with the event name "message" (Hub.sse sends unnamed
+     * events, so the stream is built from res.sse() and hub.subscribe). res.sse() sends
+     * Content-Type: text/event-stream, Cache-Control: no-cache and X-Accel-Buffering: no (so proxies
+     * do not buffer; ChatTest asserts them). A keep-alive comment goes out every 15 s and
+     * the session is re-checked every {@link #RECHECK_SECONDS}; the handler returns when the client
+     * leaves, the hub drops a slow client, {@link ChatStreams#closeAll} fires, or the re-check fails.
+     */
+    private void stream(StreamTickets.Ticket t, CountDownLatch gone, Response res) throws IOException {
         EventStream out = res.sse();
         Object lock = new Object();
-        CountDownLatch gone = new CountDownLatch(1);
         synchronized (lock) {
             out.comment("connected");
         }
-        Hub<String>.Subscription sub = hub.subscribe(topic, null, (id, json) -> {
+        Hub<String>.Subscription sub = hub.subscribe(topic(t.memberId()), null, (id, json) -> {
             try {
                 synchronized (lock) {
                     out.event(Long.toString(id), "message", json);
@@ -181,8 +205,15 @@ public final class ChatRoutes {
                 throw e;
             }
         });
+        long lastCheck = System.nanoTime();
         try {
             while (!gone.await(KEEP_ALIVE_SECONDS, TimeUnit.SECONDS) && sub.isOpen()) {
+                if (System.nanoTime() - lastCheck >= TimeUnit.SECONDS.toNanos(RECHECK_SECONDS)) {
+                    lastCheck = System.nanoTime();
+                    if (!stillValid(t)) {
+                        break;
+                    }
+                }
                 synchronized (lock) {
                     out.comment("");
                 }

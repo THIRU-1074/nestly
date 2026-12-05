@@ -11,14 +11,16 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * One-time tickets that let {@code EventSource} (which cannot send an Authorization header) open
- * the chat stream. A ticket is random, bound to one member and PG, valid for 60 seconds and
- * removed the moment it is used. Kept in memory: a restart only forces clients to fetch a new one.
+ * the chat stream. A ticket is random, bound to one member, PG and active device, valid for 60
+ * seconds and removed the moment it is used. Kept in memory: a restart only forces clients to fetch
+ * a new one.
  */
 public final class StreamTickets {
     static final Duration TTL = Duration.ofSeconds(60);
     static final int MAX_TICKETS = 10_000;
 
-    public record Ticket(long memberId, long pgId, Instant expiresAt) {}
+    /** @param deviceId the active device of the session that asked for the ticket */
+    public record Ticket(long memberId, long pgId, long deviceId, Instant expiresAt) {}
 
     private final Map<String, Ticket> tickets = new ConcurrentHashMap<>();
     private final Clock clock;
@@ -27,7 +29,7 @@ public final class StreamTickets {
         this.clock = clock;
     }
 
-    public String issue(long memberId, long pgId) {
+    public String issue(long memberId, long pgId, long deviceId) {
         if (tickets.size() >= MAX_TICKETS) {
             purge();
             if (tickets.size() >= MAX_TICKETS) {
@@ -35,7 +37,7 @@ public final class StreamTickets {
             }
         }
         String ticket = Codes.randomHex(24);
-        tickets.put(ticket, new Ticket(memberId, pgId, clock.instant().plus(TTL)));
+        tickets.put(ticket, new Ticket(memberId, pgId, deviceId, clock.instant().plus(TTL)));
         return ticket;
     }
 

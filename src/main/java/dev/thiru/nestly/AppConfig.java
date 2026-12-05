@@ -13,8 +13,15 @@ import java.util.List;
  *   <li>DB_URL (jdbc:sqlite:data/nestly.db)
  *   <li>STATIC_DIR (web/dist; skipped with a warning when missing, for API-only dev)
  *   <li>ADMIN_EMAIL + ADMIN_PASSWORD (optional platform admin; both or neither)
- *   <li>DEMO_SEED (true: seed the demo PG "Sunrise Residency" into an empty database)
- *   <li>TRUST_PROXY (comma-separated CIDRs whose X-Forwarded-* headers are trusted)
+ *   <li>DEMO_SEED (default false; true seeds the demo PGs "Sunrise Residency" and a second PG into
+ *       an empty database, for demos and scripts/smoke.mjs)
+ *   <li>TRUST_PROXY (comma-separated IPs/CIDRs, e.g. {@code 10.0.0.0/8}, whose X-Forwarded-For,
+ *       -Proto and -Host headers are trusted; empty trusts nobody). Behind a TLS-terminating proxy
+ *       this is what makes {@code req.scheme()} report https, and what RateLimit.perIp keys on.
+ *   <li>COOKIE_SECURE (default false): true always marks the refresh cookie {@code Secure}. Without
+ *       it the cookie is {@code Secure} only when the request arrived over https as seen through a
+ *       trusted proxy (TRUST_PROXY). Set it in production so a missing or wrong TRUST_PROXY can
+ *       never send the refresh token over plain http.
  * </ul>
  */
 public record AppConfig(
@@ -25,7 +32,15 @@ public record AppConfig(
         String adminEmail,
         String adminPassword,
         boolean demoSeed,
-        List<String> trustProxy) {
+        List<String> trustProxy,
+        boolean cookieSecure) {
+
+    /** Without COOKIE_SECURE (tests and older callers): the cookie follows the request scheme. */
+    public AppConfig(
+            int port, String jwtSecret, String dbUrl, Path staticDir, String adminEmail, String adminPassword,
+            boolean demoSeed, List<String> trustProxy) {
+        this(port, jwtSecret, dbUrl, staticDir, adminEmail, adminPassword, demoSeed, trustProxy, false);
+    }
 
     public static AppConfig load() {
         String secret = env("JWT_SECRET", null);
@@ -48,10 +63,11 @@ public record AppConfig(
                 Path.of(env("STATIC_DIR", "web/dist")),
                 email,
                 pw,
-                Boolean.parseBoolean(env("DEMO_SEED", "true")),
+                Boolean.parseBoolean(env("DEMO_SEED", "false")),
                 proxies.isBlank()
                         ? List.of()
-                        : Arrays.stream(proxies.split(",")).map(String::strip).filter(s -> !s.isEmpty()).toList());
+                        : Arrays.stream(proxies.split(",")).map(String::strip).filter(s -> !s.isEmpty()).toList(),
+                Boolean.parseBoolean(env("COOKIE_SECURE", "false")));
     }
 
     private static String env(String key, String fallback) {
@@ -62,6 +78,7 @@ public record AppConfig(
     @Override
     public String toString() {
         return "AppConfig[port=" + port + ", dbUrl=" + dbUrl + ", staticDir=" + staticDir
-                + ", admin=" + (adminEmail != null) + ", demoSeed=" + demoSeed + ", trustProxy=" + trustProxy + "]";
+                + ", admin=" + (adminEmail != null) + ", demoSeed=" + demoSeed + ", trustProxy=" + trustProxy
+                + ", cookieSecure=" + cookieSecure + "]";
     }
 }

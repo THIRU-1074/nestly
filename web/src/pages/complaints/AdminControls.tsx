@@ -1,4 +1,4 @@
-// Owner / manager controls on a complaint: assign to staff and move its status.
+// Owner / manager controls on a complaint: assign to an owner or manager and move its status.
 import { useState } from 'react';
 import { complaintsApi } from '../../api/complaints';
 import { membersApi } from '../../api/members';
@@ -8,7 +8,7 @@ import { SelectField, TextField } from '../../components/Field';
 import { useAction } from '../../hooks/useAction';
 import { useAsync } from '../../hooks/useAsync';
 import { enumLabel } from '../../lib/format';
-import { ROLE_LABEL } from '../../lib/roles';
+import { isAdmin, ROLE_LABEL } from '../../lib/roles';
 
 /** Allowed admin transitions: OPEN → IN_PROGRESS → RESOLVED, and anything → CLOSED. */
 function nextStatuses(s: ComplaintStatus): ComplaintStatus[] {
@@ -34,7 +34,8 @@ export function AdminControls({
   onAssigned: (c: Complaint) => void;
 }) {
   const staff = useAsync(
-    async () => (await membersApi.listAdmin()).filter((m) => m.role !== 'RESIDENT' && m.status === 'ACTIVE'),
+    // The server accepts only owners and managers as assignees (not residents or kitchen staff).
+    async () => (await membersApi.listAdmin()).filter((m) => isAdmin(m.role) && m.status === 'ACTIVE'),
     [],
   );
   const { busy, run } = useAction();

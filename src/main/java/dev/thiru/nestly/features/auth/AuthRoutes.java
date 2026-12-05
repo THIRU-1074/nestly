@@ -52,8 +52,20 @@ public final class AuthRoutes {
     private final RefreshTokens tokens;
     private final Accounts accounts;
     private final Pgs pgs;
+    private final boolean forceSecureCookie;
 
     public AuthRoutes(Deps deps, Challenges challenges, Devices devices, RefreshTokens tokens, Accounts accounts, Pgs pgs) {
+        this(deps, challenges, devices, tokens, accounts, pgs, false);
+    }
+
+    /**
+     * @param forceSecureCookie COOKIE_SECURE: always mark the refresh cookie Secure, even when the
+     *     request does not look like https (e.g. TRUST_PROXY not set behind a TLS proxy)
+     */
+    public AuthRoutes(
+            Deps deps, Challenges challenges, Devices devices, RefreshTokens tokens, Accounts accounts, Pgs pgs,
+            boolean forceSecureCookie) {
+        this.forceSecureCookie = forceSecureCookie;
         this.deps = deps;
         this.challenges = challenges;
         this.devices = devices;
@@ -163,6 +175,10 @@ public final class AuthRoutes {
             if (inv.expires() != null && Instant.parse(inv.expires()).isBefore(deps.now())) {
                 throw new ApiError(400, "INVALID_INVITE", "This invite code has expired. Ask for a new one.");
             }
+            if (!"INVITED".equals(inv.status())) {
+                // Deactivated (or already active) members cannot be brought back by a stale code.
+                throw new ApiError(400, "INVALID_INVITE", "This invite code is not valid");
+            }
             if (!"ACTIVE".equals(inv.pgStatus())) {
                 throw new ApiError(403, "PG_SUSPENDED", "This PG is suspended on Nestly");
             }
@@ -260,8 +276,12 @@ public final class AuthRoutes {
         res.cookie(COOKIE, "", attrs(req, 0));
     }
 
-    private static String attrs(Request req, long maxAge) {
-        boolean https = "https".equalsIgnoreCase(req.scheme());
+    /**
+     * Secure when COOKIE_SECURE is set, or when the request is https: directly, or as reported by a
+     * trusted proxy (Jolt only applies X-Forwarded-Proto from TRUST_PROXY peers).
+     */
+    private String attrs(Request req, long maxAge) {
+        boolean https = forceSecureCookie || "https".equalsIgnoreCase(req.scheme());
         return "Path=/api/auth; HttpOnly; SameSite=Strict; Max-Age=" + maxAge + (https ? "; Secure" : "");
     }
 

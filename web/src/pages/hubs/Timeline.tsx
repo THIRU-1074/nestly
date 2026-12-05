@@ -1,4 +1,4 @@
-// A day timeline per resource: one horizontal track (06:00 to midnight) with a bar per booking.
+// A day timeline per resource: one horizontal track (05:00 to 23:45, the bookable day) with a bar per booking.
 // Each bar also carries a text label, and the list under the timeline repeats the bookings as
 // text, so screen-reader users get the same information.
 import type { HubBooking, HubResource } from '../../api/types';

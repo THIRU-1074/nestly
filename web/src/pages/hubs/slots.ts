@@ -4,9 +4,12 @@ import { fromMinutes, toMinutes } from '../../lib/dates';
 
 export const STEP_MIN = 15;
 export const MAX_BOOKING_MIN = 4 * 60;
-/** The visible day on the timeline: 06:00 to midnight. */
-export const DAY_START_MIN = 6 * 60;
-export const DAY_END_MIN = 24 * 60;
+/**
+ * The bookable day, matching the server: earliest start 05:00, latest end 23:45. The timeline
+ * and the booking form both use this range, so every offered slot is one the server accepts.
+ */
+export const DAY_START_MIN = 5 * 60;
+export const DAY_END_MIN = 23 * 60 + 45;
 
 /** Minutes since midnight to "HH:mm"; midnight at the end of the day is "24:00". */
 export function clockOf(mins: number): string {
@@ -33,6 +36,7 @@ export function ceilToStep(mins: number): number {
 export function validateSlot(start: string, end: string, existing: HubBooking[], resourceId: number): string | null {
   const s = minutesOf(start);
   const e = minutesOf(end);
+  if (s < DAY_START_MIN || e > DAY_END_MIN) return `Bookings run from ${clockOf(DAY_START_MIN)} to ${clockOf(DAY_END_MIN)}.`;
   if (e <= s) return 'End time must be after the start time.';
   if (e - s > MAX_BOOKING_MIN) return 'A booking can be at most 4 hours.';
   if (s % STEP_MIN !== 0 || e % STEP_MIN !== 0) return 'Pick times on the 15-minute grid.';

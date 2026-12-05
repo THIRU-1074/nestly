@@ -163,6 +163,7 @@ export default function RentPage() {
               key={formKey}
               open={formOpen}
               dues={data.dues}
+              payments={data.payments}
               initialDueId={payFor}
               onClose={() => setFormOpen(false)}
               onSubmitted={(p) => {

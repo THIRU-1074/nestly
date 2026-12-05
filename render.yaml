@@ -1,0 +1,30 @@
+# Render Blueprint: one free Docker web service serving the UI and the API.
+# The free plan has an ephemeral disk, so the SQLite database resets on each deploy or restart.
+services:
+  - type: web
+    name: nestly
+    runtime: docker
+    plan: free
+    branch: main
+    healthCheckPath: /api/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      # Optional platform admin: prompted once when the Blueprint is created. Set both (password at
+      # least 12 characters) or leave both empty; setting only one fails startup on purpose.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Public demo: seeds "Sunrise Residency" with demo logins (password nestly-demo). Device
+      # binding means the first visitor to sign in as a demo account claims it. Set to false for a
+      # real deployment.
+      - key: DEMO_SEED
+        value: "true"
+      # Render's load balancer connects from private addresses; trust its X-Forwarded-* headers so
+      # rate limits key on the real client and HTTPS is detected (HSTS, Secure cookie).
+      - key: TRUST_PROXY
+        value: 10.0.0.0/8
+      # Belt and braces: keep the refresh cookie Secure even if proxy detection is ever wrong.
+      - key: COOKIE_SECURE
+        value: "true"

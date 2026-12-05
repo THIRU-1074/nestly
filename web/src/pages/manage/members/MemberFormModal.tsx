@@ -9,7 +9,7 @@ import { useToast } from '../../../components/Toasts';
 import { money } from '../../../lib/format';
 import { ROLE_LABEL } from '../../../lib/roles';
 import { fieldErrors, parseRupees, PHONE_RE } from '../shared';
-import { canChangeRole } from './permissions';
+import { canChangeRole, canEditRent } from './permissions';
 
 type CreatableRole = CreateMemberReq['role'];
 
@@ -77,6 +77,7 @@ export function MemberFormModal({
   const editing = member !== null;
   const isOwner = me.role === 'PG_OWNER';
   const roleEditable = editing ? canChangeRole(me, member) : true;
+  const rentEditable = editing ? canEditRent(me, member) : true;
   const freeRooms = rooms.filter((r) => r.occupants.length < r.capacity);
 
   const set = (k: keyof FormState) => (e: { target: { value: string } }) => {
@@ -121,7 +122,8 @@ export function MemberFormModal({
           displayName: form.displayName.trim(),
           phone: form.phone.trim(),
           email: form.email.trim(),
-          monthlyRent: rent,
+          // Your own rent is not yours to change (server 403), so it is not sent at all.
+          monthlyRent: rentEditable ? rent : undefined,
           homeAddress: form.homeAddress.trim(),
           emergencyContact: form.emergencyContact.trim(),
           idProofType: form.idProofType,
@@ -181,6 +183,8 @@ export function MemberFormModal({
             value={form.monthlyRent}
             onChange={set('monthlyRent')}
             placeholder="8500"
+            disabled={!rentEditable}
+            hint={rentEditable ? undefined : 'You cannot change your own rent.'}
             error={errors.monthlyRent}
           />
         </div>

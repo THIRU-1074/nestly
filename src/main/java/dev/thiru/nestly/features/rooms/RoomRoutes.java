@@ -78,17 +78,25 @@ public final class RoomRoutes {
             long id = Http.id(req, "id");
             RoomReq in = Http.body(req, RoomReq.class);
             validate(in, true);
-            Rooms.Room room = deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
-                Rooms.Room cur = rooms.get(sql, ctx.pgId(), id);
-                if (in.capacity() != null && in.capacity() < cur.occupants().size()) {
-                    throw ApiError.conflict("ROOM_FULL", "Capacity cannot be below the " + cur.occupants().size() + " current occupants");
+            Rooms.Room room;
+            try {
+                room = deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
+                    Rooms.Room cur = rooms.get(sql, ctx.pgId(), id);
+                    if (in.capacity() != null && in.capacity() < cur.occupants().size()) {
+                        throw ApiError.conflict("ROOM_FULL", "Capacity cannot be below the " + cur.occupants().size() + " current occupants");
+                    }
+                    sql.update(
+                            "UPDATE rooms SET label = COALESCE(?, label), floor = COALESCE(?, floor), kind = COALESCE(?, kind),"
+                                    + " capacity = COALESCE(?, capacity), rent_per_bed = COALESCE(?, rent_per_bed) WHERE id = ? AND pg_id = ?",
+                            in.label() == null ? null : in.label().strip(), in.floor(), in.kind(), in.capacity(), in.rentPerBed(), id, ctx.pgId());
+                    return rooms.get(sql, ctx.pgId(), id);
+                });
+            } catch (DbException e) {
+                if (Codes.isUniqueViolation(e)) {
+                    throw ApiError.conflict("CONFLICT", "A room labelled " + in.label().strip() + " already exists");
                 }
-                sql.update(
-                        "UPDATE rooms SET label = COALESCE(?, label), floor = COALESCE(?, floor), kind = COALESCE(?, kind),"
-                                + " capacity = COALESCE(?, capacity), rent_per_bed = COALESCE(?, rent_per_bed) WHERE id = ? AND pg_id = ?",
-                        in.label() == null ? null : in.label().strip(), in.floor(), in.kind(), in.capacity(), in.rentPerBed(), id, ctx.pgId());
-                return rooms.get(sql, ctx.pgId(), id);
-            });
+                throw e;
+            }
             res.json(room);
         });
 

@@ -18,8 +18,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * /api/complaints. Residents (and other non-admins) see the complaints they raised, plus any
- * assigned to them; owners/managers see all of the PG. Status rules:
+ * /api/complaints. Residents (and other non-admins) see the complaints they raised; owners/managers
+ * see all of the PG and are the only possible assignees. Status rules:
  * admins OPEN->IN_PROGRESS->RESOLVED and any->CLOSED; the raiser RESOLVED->CLOSED (confirm) or
  * RESOLVED->OPEN (reopen, within 3 days of resolvedAt). Every status change adds a comment.
  */
@@ -93,9 +93,8 @@ public final class ComplaintRoutes {
     private Row load(Sql sql, Ctx ctx, long id) {
         Row r = sql.queryOne(SELECT + " WHERE c.id = ? AND c.pg_id = ?", ComplaintRoutes::row, id, ctx.pgId())
                 .orElseThrow(() -> ApiError.notFound("Complaint"));
-        boolean visible = ctx.isPgAdmin()
-                || r.raisedBy() == ctx.memberId()
-                || (r.assigneeId() != null && r.assigneeId() == ctx.memberId());
+        // Assignees are always owners/managers, who already see everything.
+        boolean visible = ctx.isPgAdmin() || r.raisedBy() == ctx.memberId();
         if (!visible) {
             throw ApiError.notFound("Complaint");
         }
@@ -165,8 +164,7 @@ public final class ComplaintRoutes {
             StringBuilder where = new StringBuilder(" WHERE c.pg_id = ?");
             List<Object> args = new ArrayList<>(List.of(ctx.pgId()));
             if (!ctx.isPgAdmin()) {
-                where.append(" AND (c.raised_by = ? OR c.assignee_id = ?)");
-                args.add(ctx.memberId());
+                where.append(" AND c.raised_by = ?");
                 args.add(ctx.memberId());
             }
             if (hasStatus) {
@@ -288,9 +286,9 @@ public final class ComplaintRoutes {
                 M m = sql.queryOne("SELECT role, status FROM members WHERE id = ? AND pg_id = ?",
                                 rs -> new M(rs.getString(1), rs.getString(2)), in.memberId(), ctx.pgId())
                         .orElseThrow(() -> ApiError.notFound("Member"));
-                boolean staff = List.of("PG_OWNER", "PG_MANAGER", "KITCHEN_STAFF").contains(m.role());
+                boolean admin = List.of("PG_OWNER", "PG_MANAGER").contains(m.role());
                 Http.Validation.start()
-                        .check(staff, "memberId", "must be an owner, manager or kitchen staff member")
+                        .check(admin, "memberId", "must be the owner or a manager")
                         .check(m.status().equals("ACTIVE"), "memberId", "must be an active member")
                         .validate();
                 sql.update("UPDATE complaints SET assignee_id = ?, updated_at = ? WHERE id = ? AND pg_id = ?",

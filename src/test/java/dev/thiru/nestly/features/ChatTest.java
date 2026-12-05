@@ -175,6 +175,8 @@ class ChatTest extends LaneBTest {
                 () -> post(ARJUN, "/api/chat/channels/" + general + "/messages", Map.of("body", "live hello")));
         assertEquals(200, stream.status());
         assertTrue(stream.header("Content-Type").startsWith("text/event-stream"));
+        assertEquals("no-cache", stream.header("Cache-Control"));
+        assertEquals("no", stream.header("X-Accel-Buffering"));
         List<JoltTest.Event> events = stream.events();
         assertFalse(events.isEmpty(), stream.text());
         assertEquals("message", events.get(0).name());
@@ -191,6 +193,61 @@ class ChatTest extends LaneBTest {
         t.http().get("/api/chat/stream?ticket=" + stale).expect(401);
         // The ticket endpoint itself needs a signed-in member.
         t.http().post("/api/chat/stream-ticket").json(Map.of()).expect(401);
+    }
+
+    /** Opens {@code who}'s stream; {@code action} runs on another thread after one second. */
+    private long[] streamThen(String ticket, Runnable action, JoltTest.Result[] out) throws InterruptedException {
+        Thread bg = new Thread(() -> {
+            try {
+                Thread.sleep(1_000);
+            } catch (InterruptedException e) {
+                return;
+            }
+            action.run();
+        });
+        bg.start();
+        long start = System.nanoTime();
+        out[0] = t.http().get("/api/chat/stream?ticket=" + ticket).timeout(Duration.ofSeconds(20)).send();
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        bg.join(5_000);
+        return new long[] {ms};
+    }
+
+    @Test
+    void deviceResetClosesTheOpenStream() throws Exception {
+        String manager = tok(MANAGER);
+        long karthik = memberId(MANAGER, KARTHIK);
+        String ticket = ticket(KARTHIK);
+        JoltTest.Result[] res = new JoltTest.Result[1];
+        long ms = streamThen(ticket, () -> t.as(manager,
+                t.http().post("/api/manage/members/" + karthik + "/reset-device").json(Map.of())).expect(204), res)[0];
+        assertEquals(200, res[0].status());
+        assertTrue(res[0].text().contains("connected"), res[0].text());
+        assertTrue(ms < 10_000, "stream should end right after the reset, took " + ms + " ms");
+        // The old session is gone too, so no new ticket can be had with it.
+        post(KARTHIK, "/api/chat/stream-ticket", Map.of()).status(401);
+    }
+
+    @Test
+    void deactivationClosesTheOpenStream() throws Exception {
+        String manager = tok(MANAGER);
+        long vicky = memberId(MANAGER, VICKY);
+        String ticket = ticket(VICKY);
+        JoltTest.Result[] res = new JoltTest.Result[1];
+        long ms = streamThen(ticket, () -> t.as(manager,
+                t.http().patch("/api/manage/members/" + vicky).json(Map.of("status", "INACTIVE"))).expect(200), res)[0];
+        assertEquals(200, res[0].status());
+        assertTrue(ms < 10_000, "stream should end right after deactivation, took " + ms + " ms");
+    }
+
+    @Test
+    void ticketIsBoundToTheDeviceThatAskedForIt() {
+        String ticket = ticket(NAVEEN);
+        long naveen = memberId(MANAGER, NAVEEN);
+        post(MANAGER, "/api/manage/members/" + naveen + "/reset-device", Map.of()).status(204);
+        // Naveen signs in again from a new device (bound at once after a reset): the old ticket is dead.
+        t.login(NAVEEN);
+        t.http().get("/api/chat/stream?ticket=" + ticket).timeout(Duration.ofSeconds(5)).expect(401);
     }
 
     @Test

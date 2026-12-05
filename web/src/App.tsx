@@ -45,6 +45,8 @@ const AuditPage = lazy(() => import('./pages/manage/AuditPage'));
 const PlatformPgsPage = lazy(() => import('./pages/platform/PlatformPgsPage'));
 const PlatformDevicesPage = lazy(() => import('./pages/platform/PlatformDevicesPage'));
 
+/** Meal opt-in/out (pattern, overrides, leaves) is resident-only on the server. */
+const RESIDENTS: Role[] = ['RESIDENT'];
 const MEMBERS: Role[] = ['RESIDENT', 'PG_OWNER', 'PG_MANAGER'];
 const ALL_PG: Role[] = ['RESIDENT', 'PG_OWNER', 'PG_MANAGER', 'KITCHEN_STAFF'];
 const ADMINS: Role[] = ['PG_OWNER', 'PG_MANAGER'];
@@ -102,7 +104,7 @@ export function App() {
           <Route index element={<Home />} />
           <Route path="more" element={<MorePage />} />
 
-          <Route path="meals" element={only(MEMBERS, <MealsPage />)} />
+          <Route path="meals" element={only(RESIDENTS, <MealsPage />)} />
           <Route path="rent" element={only(MEMBERS, <RentPage />)} />
           <Route path="complaints" element={only(MEMBERS, <ComplaintsPage />)} />
           <Route path="complaints/new" element={only(MEMBERS, <NewComplaintPage />)} />

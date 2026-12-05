@@ -11,6 +11,7 @@ import dev.thiru.nestly.features.auth.AuthRoutes;
 import dev.thiru.nestly.features.auth.Challenges;
 import dev.thiru.nestly.features.auth.DeviceRoutes;
 import dev.thiru.nestly.features.auth.Devices;
+import dev.thiru.nestly.features.auth.SqliteRefreshStore;
 import dev.thiru.nestly.features.files.FileRoutes;
 import dev.thiru.nestly.features.members.MemberRoutes;
 import dev.thiru.nestly.features.pg.Pgs;
@@ -92,7 +93,10 @@ public final class Main {
             Accounts accounts = new Accounts(deps, pgs, devices);
             Challenges challenges = new Challenges(clock);
             JwtAuth jwt = JwtAuth.hs256(config.jwtSecret());
+            // RefreshTokens reads the system clock for expiry, so the store does too.
+            SqliteRefreshStore refreshStore = new SqliteRefreshStore(db, Clock.systemUTC());
             RefreshTokens tokens = RefreshTokens.of(jwt)
+                    .store(refreshStore)
                     .accessTtl(Duration.ofMinutes(15))
                     .refreshTtl(Duration.ofDays(30))
                     .claims(accounts::claims);
@@ -124,7 +128,7 @@ public final class Main {
 
             Router api = new Router();
             api.get("/health", (req, res) -> res.json(Map.of("status", Main.dbUp(db) ? "UP" : "DOWN")));
-            new AuthRoutes(deps, challenges, devices, tokens, accounts, pgs).register(api);
+            new AuthRoutes(deps, challenges, devices, tokens, accounts, pgs, config.cookieSecure()).register(api);
             new DeviceRoutes(devices).register(api);
             new PlatformRoutes(deps).register(api);
             new SettingsRoutes(deps, pgs).register(api);
@@ -137,6 +141,7 @@ public final class Main {
             app.use("/api", api);
 
             app.every("challenge-purge", Duration.ofMinutes(1), challenges::purge);
+            app.every("refresh-token-purge", Duration.ofHours(1), refreshStore::purge);
             app.onStop(db::close);
             serveStatic(app, config.staticDir());
             return new Booted(app, db, deps);

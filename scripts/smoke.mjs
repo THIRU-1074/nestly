@@ -1,5 +1,7 @@
 // End-to-end smoke test of the security core against a running server (node scripts/smoke.mjs).
 // Simulates browsers with WebCrypto device keys, exactly as the UI does.
+// The server must run on a fresh database with DEMO_SEED=true (the default is now false) and
+// ADMIN_EMAIL=admin@nestly.dev ADMIN_PASSWORD=admin-password-123.
 const BASE = process.env.BASE || "http://127.0.0.1:8080";
 const { subtle } = globalThis.crypto;
 let failures = 0;
@@ -94,7 +96,7 @@ const main = async () => {
   const mgr = await new Browser("Edge on Windows").init();
   r = await mgr.login("SRV-0002");
   check("manager login", r.status === 200);
-  r = await mgr.call("GET", "/api/manage/device-requests");
+  r = await mgr.call("GET", "/api/manage/device-requests?status=PENDING");
   const reqs = r.json;
   check("manager sees pending request", Array.isArray(reqs) && reqs.some((d) => d.member.memberCode === "SRV-0004" && d.label === "Firefox on Windows"));
   r = await mgr.call("GET", "/api/manage/members");
@@ -130,13 +132,13 @@ const main = async () => {
   const ownerNew = await new Browser("Owner new phone").init();
   r = await ownerNew.login("SRV-0001");
   check("owner new device pending", r.json.code === "DEVICE_PENDING");
-  r = await mgr.call("GET", "/api/manage/device-requests");
+  r = await mgr.call("GET", "/api/manage/device-requests?status=PENDING");
   check("manager does not see owner request", !r.json.some((d) => d.member.memberCode === "SRV-0001"));
   const admin = new Browser("admin");
   r = await admin.call("POST", "/api/auth/login", { loginId: "admin@nestly.dev", password: "admin-password-123" });
   admin.token = r.json.accessToken;
   check("platform admin login", r.status === 200 && r.json.me.role === "PLATFORM_ADMIN");
-  r = await admin.call("GET", "/api/platform/device-requests");
+  r = await admin.call("GET", "/api/platform/device-requests?status=PENDING");
   check("platform admin sees owner request", r.json.some((d) => d.member.memberCode === "SRV-0001"));
   r = await admin.call("GET", "/api/platform/pgs");
   check("platform lists PGs without PII", r.json.length === 2 && !/9840/.test(JSON.stringify(r.json)));

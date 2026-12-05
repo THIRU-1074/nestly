@@ -137,7 +137,7 @@ public final class MealRoutes {
         });
 
         r.delete("/meals/me/leaves/:id", (req, res) -> {
-            Ctx ctx = Ctx.of(req).requireMember();
+            Ctx ctx = Ctx.of(req).require(Role.RESIDENT);
             long id = Http.id(req, "id");
             deps.db().inTransaction(TxMode.IMMEDIATE, sql -> {
                 record L(String from, String to) {}

@@ -28,17 +28,22 @@ export function Conversation({
   channel,
   me,
   subscribe,
+  resync = 0,
   onRead,
   onSent,
 }: {
   channel: ChatChannel;
   me: Me;
   subscribe: Subscribe;
+  /** Changes after the live stream reconnects: refetch the latest page to fill the gap. */
+  resync?: number;
   onRead: (channelId: number) => void;
   onSent: (m: ChatMessage) => void;
 }) {
   const toast = useToast();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error>();
   const [hasMore, setHasMore] = useState(false);
@@ -91,6 +96,43 @@ export function Conversation({
       });
     return () => ctrl.abort();
   }, [channel.id, tick, markRead]);
+
+  // After a reconnect: fetch the latest page and merge it by id, so messages sent while the
+  // stream was down appear without duplicates. If the whole page is newer than anything shown
+  // (a long gap), replace the list with it and let "load older" page back from there.
+  const resyncSeen = useRef(resync);
+  useEffect(() => {
+    if (resync === resyncSeen.current) return;
+    resyncSeen.current = resync;
+    let cancelled = false;
+    chatApi
+      .messages(channel.id, undefined, PAGE_SIZE)
+      .then((page) => {
+        if (cancelled || page.length === 0) return;
+        const el = scroller.current;
+        const nearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+        const cur = messagesRef.current;
+        const newest = cur[cur.length - 1];
+        const oldestFetched = page[0];
+        const gapTooLong = page.length >= PAGE_SIZE && newest !== undefined && oldestFetched !== undefined && oldestFetched.id > newest.id;
+        const added = gapTooLong || page.some((m) => !cur.some((c) => c.id === m.id));
+        if (!added) return;
+        if (nearBottom) pendingScroll.current = { kind: 'bottom' };
+        if (gapTooLong) {
+          setMessages(page);
+          setHasMore(true);
+        } else {
+          setMessages((now) => mergeMessages(now, page));
+        }
+        markRead();
+      })
+      .catch(() => {
+        // Not critical: live messages keep arriving; the user can reopen the chat.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resync, channel.id, markRead]);
 
   // Live messages for this channel.
   useEffect(

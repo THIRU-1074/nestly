@@ -1,5 +1,6 @@
 package dev.thiru.nestly.web;
 
+import in.jolt.HttpException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -7,9 +8,12 @@ import java.util.Map;
  * The one exception every handler throws for a client-visible failure. Mapped to
  * application/problem+json with {@code code} (see ErrorCode in web/src/api/types.ts) and, for 422,
  * a field {@code errors} map.
+ *
+ * <p>It is an {@link HttpException} so middleware that inspects failures by status (Jolt's {@code
+ * Logger.requests()} in particular) sees the real 4xx instead of a generic 500. The {@code
+ * onError(ApiError.class, ...)} mapper in Main still renders the body.
  */
-public final class ApiError extends RuntimeException {
-    private final int status;
+public final class ApiError extends HttpException {
     private final String code;
     private final Map<String, String> errors;
 
@@ -18,14 +22,15 @@ public final class ApiError extends RuntimeException {
     }
 
     public ApiError(int status, String code, String detail, Map<String, String> errors) {
-        super(detail, null, false, false);
-        this.status = status;
+        super(status, detail);
         this.code = code;
         this.errors = errors;
     }
 
-    public int status() {
-        return status;
+    /** Client errors are expected control flow: skip the stack trace. */
+    @Override
+    public synchronized Throwable fillInStackTrace() {
+        return this;
     }
 
     public String code() {
