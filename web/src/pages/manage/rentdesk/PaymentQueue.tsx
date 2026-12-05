@@ -2,8 +2,9 @@
 // reject with a reason the resident will see.
 import { useState } from 'react';
 import { rentApi } from '../../../api/rent';
-import type { RentPayment } from '../../../api/types';
+import type { RentDue, RentPayment } from '../../../api/types';
 import { Avatar, Chip } from '../../../components/Bits';
+import { DueLabel } from '../../../components/DueLabel';
 import { TextArea } from '../../../components/Field';
 import { IconCheck, IconClose, IconImage } from '../../../components/Icons';
 import { Modal } from '../../../components/Modal';
@@ -15,6 +16,20 @@ import { ProofModal } from './ProofModal';
 
 export function PaymentQueue({ onDecided }: { onDecided: () => void }) {
   const queue = useAsync(() => rentApi.payments('PENDING'), []);
+  // RentPayment carries only dueId, so look the dues up (one call per month in the queue) to name
+  // each payment's kind: rent, electricity, internet or an extra charge.
+  const periods = [...new Set((queue.data ?? []).map((p) => p.period))].sort().join(',');
+  const dues = useAsync(async () => {
+    const map = new Map<number, RentDue>();
+    if (!periods) return map;
+    const lists = await Promise.all(periods.split(',').map((period) => rentApi.dues({ period })));
+    for (const d of lists.flat()) map.set(d.id, d);
+    return map;
+  }, [periods]);
+  const forLabel = (p: RentPayment) => {
+    const d = dues.data?.get(p.dueId);
+    return d ? <DueLabel due={d} /> : formatPeriod(p.period);
+  };
   const { busy, run } = useAction();
   const [viewing, setViewing] = useState<RentPayment | null>(null);
   const [rejecting, setRejecting] = useState<RentPayment | null>(null);
@@ -85,7 +100,7 @@ export function PaymentQueue({ onDecided }: { onDecided: () => void }) {
                 <dl className="kv pay-card__facts">
                   <dt>For</dt>
                   <dd>
-                    {formatPeriod(p.period)} <span className="tiny muted">due #{p.dueId}</span>
+                    {forLabel(p)} <span className="tiny muted">due #{p.dueId}</span>
                   </dd>
                   <dt>Method</dt>
                   <dd>
@@ -108,7 +123,9 @@ export function PaymentQueue({ onDecided }: { onDecided: () => void }) {
         )}
       </AsyncView>
 
-      {viewing && !rejecting && <ProofModal payment={viewing} onClose={() => setViewing(null)} footer={actions(viewing)} />}
+      {viewing && !rejecting && (
+        <ProofModal payment={viewing} due={dues.data?.get(viewing.dueId)} onClose={() => setViewing(null)} footer={actions(viewing)} />
+      )}
 
       <Modal
         open={rejecting !== null}

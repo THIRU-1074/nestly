@@ -1,7 +1,19 @@
 import type { MemberPublic, Room } from '../../../api/types';
 import { Chip } from '../../../components/Bits';
-import { IconClock, IconEdit, IconPlus, IconTrash } from '../../../components/Icons';
+import { IconClock, IconEdit, IconPlus, IconSparkle, IconTrash } from '../../../components/Icons';
 import { money } from '../../../lib/format';
+import { tagLabel } from './TagEditor';
+
+/** AC rooms get a cool blue chip with a snowflake-like mark; Non-AC a plain one. */
+export function KindChip({ kind }: { kind: Room['kind'] }) {
+  return kind === 'AC' ? (
+    <Chip tone="info">
+      <IconSparkle size={12} /> AC
+    </Chip>
+  ) : (
+    <Chip tone="neutral">Non-AC</Chip>
+  );
+}
 
 function floorName(floor: number): string {
   if (floor === 0) return 'Ground floor';
@@ -39,8 +51,18 @@ export function RoomCard({
             {floorName(room.floor)} · {money(room.rentPerBed)}/bed
           </p>
         </div>
-        <Chip tone={room.kind === 'AC' ? 'info' : 'neutral'}>{room.kind === 'AC' ? 'AC' : 'Non-AC'}</Chip>
+        <KindChip kind={room.kind} />
       </header>
+
+      {room.tags.length > 0 && (
+        <ul className="room-tags" aria-label="Tags">
+          {room.tags.map((t) => (
+            <li key={t} className="room-tag">
+              {tagLabel(t)}
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div className="beds" role="img" aria-label={`${room.occupants.length} of ${room.capacity} beds occupied`}>
         {beds.map((m, i) => (

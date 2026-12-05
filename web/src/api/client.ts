@@ -46,6 +46,7 @@ const FRIENDLY: Partial<Record<ErrorCode, string>> = {
   FORBIDDEN: 'Your account cannot do that.',
   NOT_FOUND: 'We could not find that. It may have been removed.',
   CONFLICT: 'That clashes with something that already exists.',
+  INSUFFICIENT_STOCK: 'There is not enough stock for that.',
 };
 
 export class ApiError extends Error {

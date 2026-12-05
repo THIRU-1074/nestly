@@ -8,7 +8,8 @@ import { SelectField, TextField } from '../../components/Field';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toasts';
 import { today } from '../../lib/dates';
-import { formatPeriod, money } from '../../lib/format';
+import { dueTitle } from '../../components/DueLabel';
+import { money } from '../../lib/format';
 import { ProofPicker, type PreparedFile } from './ProofPicker';
 
 const METHODS: { value: RentPayment['method']; label: string }[] = [
@@ -143,11 +144,12 @@ export function PaymentForm({
           <SelectField label="Paying for" value={dueId ?? ''} onChange={(e) => chooseDue(Number(e.target.value))} error={errors.dueId}>
             {unpaid.map((d) => (
               <option key={d.id} value={d.id}>
-                {formatPeriod(d.period)}
-                {d.note ? ` · ${d.note}` : ''} · {money(remaining(d, payments))} left
+                {dueTitle(d)}
+                {d.note && d.kind !== 'EB' && d.kind !== 'INTERNET' ? ` · ${d.note}` : ''} · {money(remaining(d, payments))} left
               </option>
             ))}
           </SelectField>
+          {due?.note && (due.kind === 'EB' || due.kind === 'INTERNET') && <p className="small muted due-note-hint">{due.note}</p>}
           <div className="form-row">
             <TextField
               label="Amount paid (₹)"

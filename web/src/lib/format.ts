@@ -60,6 +60,17 @@ export function formatPeriod(period: string): string {
   return new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(Date.UTC(y, m - 1, 1)));
 }
 
+/** "2026-11" → "Nov 2026". */
+export function formatPeriodShort(period: string): string {
+  const [y, m] = period.split('-').map(Number) as [number, number];
+  return new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'short', year: 'numeric' }).format(new Date(Date.UTC(y, m - 1, 1)));
+}
+
+/** A stock quantity: up to 3 decimals, en-IN grouping ("1,250.5"). */
+export function qty(n: number): string {
+  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 }).format(n);
+}
+
 /** "3 min ago", "2 h ago", or a date for older instants. */
 export function timeAgo(instant: string, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - new Date(instant).getTime()) / 1000));

@@ -3,7 +3,8 @@
 // inline, PDFs in a new tab (the CSP does not allow framing blob PDFs).
 import { useEffect, useState, type ReactNode } from 'react';
 import { filesApi } from '../../../api/files';
-import type { RentPayment } from '../../../api/types';
+import type { RentDue, RentPayment } from '../../../api/types';
+import { DueLabel } from '../../../components/DueLabel';
 import { IconUpload } from '../../../components/Icons';
 import { LockBadge } from '../../../components/Lock';
 import { Modal } from '../../../components/Modal';
@@ -15,7 +16,18 @@ interface Loaded {
   type: string;
 }
 
-export function ProofModal({ payment, onClose, footer }: { payment: RentPayment; onClose: () => void; footer?: ReactNode }) {
+export function ProofModal({
+  payment,
+  due,
+  onClose,
+  footer,
+}: {
+  payment: RentPayment;
+  /** The due it pays, when known: names the kind (rent, electricity, internet). */
+  due?: RentDue;
+  onClose: () => void;
+  footer?: ReactNode;
+}) {
   const [file, setFile] = useState<Loaded>();
   const [error, setError] = useState<unknown>();
   const [tick, setTick] = useState(0);
@@ -78,7 +90,7 @@ export function ProofModal({ payment, onClose, footer }: { payment: RentPayment;
           <dd>{formatDate(payment.paidOn)}</dd>
           <dt>For</dt>
           <dd>
-            {formatPeriod(payment.period)} <span className="muted tiny">(due #{payment.dueId})</span>
+            {due ? <DueLabel due={due} /> : formatPeriod(payment.period)} <span className="muted tiny">(due #{payment.dueId})</span>
           </dd>
           <dt>Member</dt>
           <dd>

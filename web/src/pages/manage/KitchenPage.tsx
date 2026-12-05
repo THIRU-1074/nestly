@@ -10,6 +10,7 @@ import { HeadcountPanel } from './kitchen/HeadcountPanel';
 import { MenuEditor } from './kitchen/MenuEditor';
 import { PollsAdmin } from './kitchen/PollsAdmin';
 import { SavingsPanel } from './kitchen/SavingsPanel';
+import { StockTile } from './kitchen/StockTile';
 
 type Tab = 'menu' | 'polls' | 'feedback';
 
@@ -25,6 +26,8 @@ export default function KitchenPage() {
         title="Kitchen"
         subtitle={me.role === 'KITCHEN_STAFF' ? `Namaste ${me.displayName}. Cook for the plates below.` : 'How many plates to cook, and what residents think of the food.'}
       />
+
+      <StockTile />
 
       <div className="grid-2">
         <HeadcountPanel date={day} title="Today" />

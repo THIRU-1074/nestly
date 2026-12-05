@@ -3,6 +3,7 @@ import { rentApi } from '../../api/rent';
 import type { MyRent, RentDue, RentPayment } from '../../api/types';
 import { useMe } from '../../auth/AuthContext';
 import { Card, CopyButton, PageHeader, StatusChip } from '../../components/Bits';
+import { DueLabel, dueTitle } from '../../components/DueLabel';
 import { openFileInNewTab } from '../../components/FileView';
 import { IconImage, IconRent, IconUpload } from '../../components/Icons';
 import { LockBadge } from '../../components/Lock';
@@ -62,10 +63,9 @@ function DuesList({ dues, onPay }: { dues: RentDue[]; onPay: (d: RentDue) => voi
         <li key={d.id} className="list__item">
           <div className="grow">
             <p className="list__title">
-              {formatPeriod(d.period)}
-              {d.note && <span className="muted"> · {d.note}</span>}
+              <DueLabel due={d} />
             </p>
-            <p className="small muted">
+            <p className="small muted due-meta">
               Due {formatDate(d.dueDate, { day: 'numeric', month: 'short' })}
               {d.paid > 0 && d.status !== 'PAID' && ` · ${money(d.paid)} received`}
             </p>
@@ -75,7 +75,7 @@ function DuesList({ dues, onPay }: { dues: RentDue[]; onPay: (d: RentDue) => voi
             <StatusChip status={d.status} />
           </div>
           {d.status !== 'PAID' && (
-            <button type="button" className="btn btn--soft btn--sm" onClick={() => onPay(d)} aria-label={`Pay ${formatPeriod(d.period)}`}>
+            <button type="button" className="btn btn--soft btn--sm" onClick={() => onPay(d)} aria-label={`Pay ${dueTitle(d)}`}>
               Pay
             </button>
           )}
@@ -85,14 +85,16 @@ function DuesList({ dues, onPay }: { dues: RentDue[]; onPay: (d: RentDue) => voi
   );
 }
 
-function History({ payments }: { payments: RentPayment[] }) {
+function History({ payments, dues }: { payments: RentPayment[]; dues: RentDue[] }) {
   const toast = useToast();
   if (payments.length === 0) {
     return <EmptyState title="No payments submitted">Proofs you upload appear here with their verification status.</EmptyState>;
   }
   return (
     <ul className="list">
-      {payments.map((p) => (
+      {payments.map((p) => {
+        const due = dues.find((d) => d.id === p.dueId);
+        return (
         <li key={p.id} className="list__item list__item--top">
           <div className="grow stack-sm">
             <div className="row row--between">
@@ -100,7 +102,7 @@ function History({ payments }: { payments: RentPayment[] }) {
               <StatusChip status={p.status} />
             </div>
             <p className="small muted">
-              {formatPeriod(p.period)} · {enumLabel(p.method)} · paid {formatDate(p.paidOn, { day: 'numeric', month: 'short' })}
+              {due ? dueTitle(due) : formatPeriod(p.period)} · {enumLabel(p.method)} · paid {formatDate(p.paidOn, { day: 'numeric', month: 'short' })}
               {p.utr && (
                 <>
                   {' '}
@@ -127,7 +129,8 @@ function History({ payments }: { payments: RentPayment[] }) {
             </div>
           </div>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }
@@ -158,7 +161,7 @@ export default function RentPage() {
                 <DuesList dues={data.dues} onPay={(d) => openForm(d.id)} />
               </Card>
               <Card title="Payment history">
-                <History payments={data.payments} />
+                <History payments={data.payments} dues={data.dues} />
               </Card>
             </div>
             <PaymentForm

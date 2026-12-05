@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { rentApi } from '../../../api/rent';
 import type { DueStatus } from '../../../api/types';
 import { StatTile, StatusChip } from '../../../components/Bits';
+import { DueLabel } from '../../../components/DueLabel';
 import { SelectField, TextField } from '../../../components/Field';
 import { IconRent } from '../../../components/Icons';
 import { AsyncView, EmptyState } from '../../../components/States';
@@ -51,7 +52,7 @@ export function DuesPanel({ period, onPeriod, version }: { period: string; onPer
               <thead>
                 <tr>
                   <th scope="col">Member</th>
-                  <th scope="col">Note</th>
+                  <th scope="col">For</th>
                   <th scope="col" className="num">
                     Amount
                   </th>
@@ -73,7 +74,9 @@ export function DuesPanel({ period, onPeriod, version }: { period: string; onPer
                       <span className="mono tiny muted">{d.member.memberCode}</span>
                       {d.member.room && <span className="tiny muted"> · {d.member.room}</span>}
                     </td>
-                    <td data-label="Note">{d.note || <span className="muted">Rent</span>}</td>
+                    <td data-label="For">
+                      <DueLabel due={d} />
+                    </td>
                     <td data-label="Amount" className="num">
                       {money(d.amount)}
                     </td>

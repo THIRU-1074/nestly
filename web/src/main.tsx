@@ -11,6 +11,7 @@ import './styles/layout.css';
 import './styles/resident.css';
 import './styles/community.css';
 import './styles/manage.css';
+import './styles/money.css';
 import './styles/motion.css';
 
 const root = document.getElementById('root');

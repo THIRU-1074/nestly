@@ -6,6 +6,7 @@ import { BusyLabel } from '../../../components/Bits';
 import { Modal } from '../../../components/Modal';
 import { useToast } from '../../../components/Toasts';
 import { fieldErrors, parseRupees } from '../shared';
+import { TagEditor } from './TagEditor';
 
 interface FormState {
   label: string;
@@ -13,6 +14,7 @@ interface FormState {
   kind: RoomReq['kind'];
   capacity: string;
   rentPerBed: string;
+  tags: string[];
 }
 
 function validate(f: FormState, occupied: number): Record<string, string> {
@@ -35,6 +37,7 @@ export function RoomFormModal({ room, onClose, onSaved }: { room: Room | null; o
     kind: room?.kind ?? 'NON_AC',
     capacity: String(room?.capacity ?? 2),
     rentPerBed: String(room?.rentPerBed ?? ''),
+    tags: room?.tags ?? [],
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -52,6 +55,7 @@ export function RoomFormModal({ room, onClose, onSaved }: { room: Room | null; o
       kind: form.kind,
       capacity: Number(form.capacity),
       rentPerBed: parseRupees(form.rentPerBed),
+      tags: form.tags,
     };
     setBusy(true);
     try {
@@ -103,6 +107,7 @@ export function RoomFormModal({ room, onClose, onSaved }: { room: Room | null; o
           placeholder="8000"
           error={errors.rentPerBed}
         />
+        <TagEditor value={form.tags} onChange={(tags) => setForm((f) => ({ ...f, tags }))} error={errors.tags ?? Object.entries(errors).find(([k]) => k.startsWith('tags['))?.[1]} />
       </form>
     </Modal>
   );

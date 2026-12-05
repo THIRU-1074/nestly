@@ -1,6 +1,6 @@
 // The PG settings form. Saving refreshes the signed-in Me so the name and accent colour update
 // across the app immediately.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { membersApi } from '../../../api/members';
 import { settingsApi } from '../../../api/settings';
 import type { PgSettings } from '../../../api/types';
@@ -11,6 +11,7 @@ import { TextArea, TextField } from '../../../components/Field';
 import { useToast } from '../../../components/Toasts';
 import { fieldErrors } from '../shared';
 import { CutoffFields } from './CutoffFields';
+import { UtilityFields, validateUtilities } from './UtilityFields';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -21,6 +22,7 @@ function validate(s: PgSettings): Record<string, string> {
   if (!Number.isInteger(s.rentDueDay) || s.rentDueDay < 1 || s.rentDueDay > 28) e.rentDueDay = 'Pick a day from 1 to 28';
   if (!Number.isInteger(s.mealCostPerPlate) || s.mealCostPerPlate < 0 || s.mealCostPerPlate > 10000) e.mealCostPerPlate = 'Enter whole rupees from 0 to 10,000';
   if (s.upiId && !/^[\w.\-]{2,}@[\w.\-]{2,}$/.test(s.upiId.trim())) e.upiId = 'A UPI ID looks like name@bank';
+  if (s.utilities) Object.assign(e, validateUtilities(s.utilities));
   return e;
 }
 
@@ -32,6 +34,11 @@ export function SettingsForm({ initial, onSaved }: { initial: PgSettings; onSave
   const [busy, setBusy] = useState(false);
   const [done, flashDone] = useDoneFlash();
   const dirty = JSON.stringify(s) !== JSON.stringify(initial);
+
+  // The Utilities page links here as /manage/settings#utilities.
+  useEffect(() => {
+    if (window.location.hash === '#utilities') document.getElementById('utilities')?.scrollIntoView({ block: 'start' });
+  }, []);
 
   const text = (k: keyof PgSettings) => (e: { target: { value: string } }) => setS((prev) => ({ ...prev, [k]: e.target.value }));
   const int = (k: 'rentDueDay' | 'mealCostPerPlate') => (e: { target: { value: string } }) =>
@@ -126,6 +133,14 @@ export function SettingsForm({ initial, onSaved }: { initial: PgSettings; onSave
           />
         </div>
       </Card>
+
+      {s.utilities && (
+        <section id="utilities" className="settings-anchor">
+          <Card title="Electricity and internet">
+            <UtilityFields value={s.utilities} errors={errors} onChange={(utilities) => setS((p) => ({ ...p, utilities }))} />
+          </Card>
+        </section>
+      )}
 
       <Card title="Meals">
         <div className="form">

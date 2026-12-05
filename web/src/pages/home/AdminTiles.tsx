@@ -1,6 +1,6 @@
 // Owner / manager dashboard tiles and meal headcounts.
 import type { Dashboard, Headcount } from '../../api/types';
-import { Card, Chip, StatTile } from '../../components/Bits';
+import { Card, Chip, CountUp, StatTile } from '../../components/Bits';
 import { IconLock } from '../../components/Icons';
 import { formatDate, MEAL_LABEL, MEALS, money, num } from '../../lib/format';
 
@@ -56,6 +56,32 @@ export function AdminTiles({ d }: { d: Dashboard }) {
         )}
         {d.outstandingRent !== undefined && (
           <StatTile label="Rent outstanding" value={money(d.outstandingRent)} tone={d.outstandingRent ? 'warn' : 'good'} to="/manage/rent" />
+        )}
+        {d.monthExpenses !== undefined && (
+          <StatTile
+            label="Expenses this month"
+            value={<CountUp value={d.monthExpenses} format={money} fromZero />}
+            hint="paid so far"
+            to="/manage/expenses?tab=finance"
+          />
+        )}
+        {d.billsDue !== undefined && (
+          <StatTile
+            label="Bills due"
+            value={num(d.billsDue)}
+            hint={d.billsDue ? 'not recorded this month' : 'all recorded'}
+            tone={d.billsDue ? 'warn' : 'good'}
+            to="/manage/expenses"
+          />
+        )}
+        {d.lowStock !== undefined && (
+          <StatTile
+            label="Low stock"
+            value={num(d.lowStock)}
+            hint={d.lowStock ? (d.lowStockFood ? `${num(d.lowStockFood)} food item${d.lowStockFood === 1 ? '' : 's'}` : 'cleaning items') : 'stock is fine'}
+            tone={d.lowStock ? 'warn' : 'good'}
+            to="/inventory"
+          />
         )}
       </div>
       {(d.todayHeadcount || d.tomorrowHeadcount) && (

@@ -42,6 +42,9 @@ const HubsAdminPage = lazy(() => import('./pages/manage/HubsAdminPage'));
 const SettingsPage = lazy(() => import('./pages/manage/SettingsPage'));
 const SecurityPage = lazy(() => import('./pages/manage/SecurityPage'));
 const AuditPage = lazy(() => import('./pages/manage/AuditPage'));
+const UtilitiesPage = lazy(() => import('./pages/manage/UtilitiesPage'));
+const ExpensesPage = lazy(() => import('./pages/manage/ExpensesPage'));
+const InventoryPage = lazy(() => import('./pages/inventory/InventoryPage'));
 
 // Platform
 const PlatformPgsPage = lazy(() => import('./pages/platform/PlatformPgsPage'));
@@ -130,7 +133,10 @@ export function App() {
           <Route path="manage/settings" element={only(ADMINS, <SettingsPage />)} />
           <Route path="manage/security" element={only(ADMINS, <SecurityPage />)} />
           <Route path="manage/audit" element={only(ADMINS, <AuditPage />)} />
+          <Route path="manage/utilities" element={only(ADMINS, <UtilitiesPage />)} />
+          <Route path="manage/expenses" element={only(ADMINS, <ExpensesPage />)} />
           <Route path="kitchen" element={only(KITCHEN, <KitchenPage />)} />
+          <Route path="inventory" element={only(KITCHEN, <InventoryPage />)} />
 
           <Route path="platform" element={only(PLATFORM, <PlatformPgsPage />)} />
           <Route path="platform/devices" element={only(PLATFORM, <PlatformDevicesPage />)} />

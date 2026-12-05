@@ -4,6 +4,9 @@ import type { ReactNode } from 'react';
 import type { Role } from './api/types';
 import {
   IconBed,
+  IconBolt,
+  IconBox,
+  IconReceipt,
   IconBuilding,
   IconChat,
   IconHome,
@@ -53,7 +56,10 @@ const MANAGE_ITEMS: NavItem[] = [
   { to: '/manage/rooms', label: 'Rooms', icon: <IconBed />, section: 'manage' },
   { to: '/manage/rent', label: 'Rent desk', icon: <IconRent />, section: 'manage' },
   { to: '/manage/complaints', label: 'Complaints board', icon: <IconWrench />, section: 'manage' },
+  { to: '/manage/utilities', label: 'Utilities', icon: <IconBolt />, section: 'manage' },
+  { to: '/manage/expenses', label: 'Expenses', icon: <IconReceipt />, section: 'manage' },
   { to: '/kitchen', label: 'Kitchen', icon: <IconPot />, section: 'manage' },
+  { to: '/inventory', label: 'Inventory', icon: <IconBox />, section: 'manage' },
   { to: '/manage/hubs', label: 'Hubs', icon: <IconPlay />, section: 'manage' },
   { to: '/manage/settings', label: 'PG settings', icon: <IconSettings />, section: 'manage' },
   { to: '/manage/security', label: 'Security', icon: <IconLock />, section: 'manage' },
@@ -62,6 +68,7 @@ const MANAGE_ITEMS: NavItem[] = [
 
 const KITCHEN_ITEMS: NavItem[] = [
   { to: '/kitchen', label: 'Kitchen', icon: <IconPot />, section: 'main' },
+  { to: '/inventory', label: 'Inventory', short: 'Stock', icon: <IconBox />, section: 'main' },
   { to: '/menu', label: 'Menu', icon: <IconMenuBook />, section: 'main' },
   { to: '/chat', label: 'Chat', icon: <IconChat />, section: 'main', badge: 'chat' },
   { to: '/profile', label: 'Profile', icon: <IconUser />, section: 'main' },
@@ -87,7 +94,7 @@ export function tabsFor(role: Role): NavItem[] {
       .map((p) => navFor(role).find((i) => i.to === p))
       .filter((i): i is NavItem => i !== undefined);
   if (role === 'PLATFORM_ADMIN') return PLATFORM_ITEMS;
-  if (role === 'KITCHEN_STAFF') return KITCHEN_ITEMS;
+  if (role === 'KITCHEN_STAFF') return pick(['/kitchen', '/inventory', '/menu', '/chat']);
   if (isAdmin(role)) return pick(['/', '/manage/members', '/manage/devices', '/chat']);
   return pick(['/', '/meals', '/rent', '/chat']);
 }

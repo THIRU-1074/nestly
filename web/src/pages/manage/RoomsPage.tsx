@@ -1,10 +1,11 @@
 // Rooms and beds: occupancy board, create / edit rooms, allot, move and vacate residents.
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { membersApi } from '../../api/members';
 import { roomsApi } from '../../api/rooms';
-import type { MemberPublic, Room } from '../../api/types';
-import { PageHeader, StatTile } from '../../components/Bits';
-import { IconBed, IconClock, IconPlus } from '../../components/Icons';
+import { ROOM_TAG_PRESETS, type MemberPublic, type Room } from '../../api/types';
+import { PageHeader, StatTile, Tabs } from '../../components/Bits';
+import { IconBed, IconClock, IconPlus, IconTag } from '../../components/Icons';
 import { ConfirmDialog } from '../../components/Modal';
 import { AsyncView, EmptyState } from '../../components/States';
 import { useAction } from '../../hooks/useAction';
@@ -15,6 +16,7 @@ import { AllotModal, type AllotTarget } from './rooms/AllotModal';
 import { HistoryModal } from './rooms/HistoryModal';
 import { RoomCard } from './rooms/RoomCard';
 import { RoomFormModal } from './rooms/RoomFormModal';
+import { tagLabel } from './rooms/TagEditor';
 
 type Confirm = { kind: 'vacate'; member: MemberPublic; room: Room } | { kind: 'delete'; room: Room } | null;
 
@@ -22,6 +24,29 @@ export default function RoomsPage() {
   useTitle('Rooms');
   const rooms = useAsync(() => roomsApi.list(), []);
   const members = useAsync(() => membersApi.listAdmin(), []);
+  const [params, setParams] = useSearchParams();
+  const kind = params.get('kind') === 'AC' || params.get('kind') === 'NON_AC' ? (params.get('kind') as Room['kind']) : '';
+  const tag = params.get('tag') ?? '';
+  const filtering = kind !== '' || tag !== '';
+  // The board shows the server's filtered list (GET /api/rooms?kind=&tag=); totals and the allot
+  // dialog keep using every room.
+  const filtered = useAsync((signal) => (filtering ? roomsApi.list({ kind, tag }, signal) : Promise.resolve(null)), [kind, tag, rooms.data]);
+  const setFilter = (k: 'kind' | 'tag', v: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (v) next.set(k, v);
+        else next.delete(k);
+        return next;
+      },
+      { replace: true },
+    );
+  const tagOptions = useMemo(() => {
+    const seen = new Set<string>(ROOM_TAG_PRESETS);
+    for (const r of rooms.data ?? []) for (const t of r.tags) seen.add(t);
+    if (tag) seen.add(tag);
+    return [...seen].sort();
+  }, [rooms.data, tag]);
   const { busy, run } = useAction();
   const [form, setForm] = useState<{ room: Room | null } | null>(null);
   const [allot, setAllot] = useState<AllotTarget | null>(null);
@@ -35,12 +60,13 @@ export default function RoomsPage() {
     () => (members.data ?? []).filter((m) => m.role === 'RESIDENT' && (m.status === 'ACTIVE' || m.status === 'INVITED') && !m.room),
     [members.data],
   );
+  const shownRooms = filtering ? filtered.data : rooms.data;
   const byFloor = useMemo(() => {
-    const sorted = [...(rooms.data ?? [])].sort((a, b) => a.floor - b.floor || a.label.localeCompare(b.label, 'en-IN', { numeric: true }));
+    const sorted = [...(shownRooms ?? [])].sort((a, b) => a.floor - b.floor || a.label.localeCompare(b.label, 'en-IN', { numeric: true }));
     const groups = new Map<number, Room[]>();
     for (const r of sorted) groups.set(r.floor, [...(groups.get(r.floor) ?? []), r]);
     return [...groups.entries()];
-  }, [rooms.data]);
+  }, [shownRooms]);
 
   const refresh = () => {
     rooms.reload();
@@ -90,13 +116,57 @@ export default function RoomsPage() {
         </div>
       )}
 
+      {rooms.data && list.length > 0 && (
+        <div className="filter-bar" role="search" aria-label="Filter rooms">
+          <Tabs<'' | Room['kind']>
+            label="Room type"
+            value={kind}
+            onChange={(v) => setFilter('kind', v)}
+            options={[
+              { value: '', label: 'All rooms' },
+              { value: 'AC', label: 'AC' },
+              { value: 'NON_AC', label: 'Non-AC' },
+            ]}
+          />
+          <div className="filter-bar__tag">
+            <label htmlFor="room-tag-filter" className="visually-hidden">
+              Tag
+            </label>
+            <select id="room-tag-filter" className="input input--select" value={tag} onChange={(e) => setFilter('tag', e.target.value)}>
+              <option value="">Any tag</option>
+              {tagOptions.map((t) => (
+                <option key={t} value={t}>
+                  {tagLabel(t)}
+                </option>
+              ))}
+            </select>
+          </div>
+          {filtering && (
+            <button type="button" className="link-btn small" onClick={() => setParams({}, { replace: true })}>
+              Clear filters
+            </button>
+          )}
+          {filtering && filtered.data && (
+            <p className="small muted filter-bar__count" aria-live="polite">
+              {filtered.data.length} of {list.length} rooms
+            </p>
+          )}
+        </div>
+      )}
+
       <AsyncView
-        state={rooms}
+        state={filtering ? { ...filtered, data: filtered.data ?? undefined } : rooms}
         rows={4}
         empty={
-          <EmptyState title="No rooms yet" icon={<IconBed size={28} />}>
-            <p>Add your rooms with their beds and rent, then allot residents.</p>
-          </EmptyState>
+          filtering ? (
+            <EmptyState title="No rooms match" icon={<IconTag size={28} />}>
+              <p>Try another type or tag, or clear the filters.</p>
+            </EmptyState>
+          ) : (
+            <EmptyState title="No rooms yet" icon={<IconBed size={28} />}>
+              <p>Add your rooms with their beds and rent, then allot residents.</p>
+            </EmptyState>
+          )
         }
       >
         {() => (
