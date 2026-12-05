@@ -1,0 +1,90 @@
+/* Design tokens. Warm paper-and-terracotta neutrals; the PG's own accent colour is set at
+   runtime on :root as --accent (see lib/theme.ts). Spacing follows an 8px scale. */
+:root {
+  color-scheme: light dark;
+
+  --accent: #0f766e;
+  --on-accent: #ffffff;
+  --accent-text: color-mix(in srgb, var(--accent) 88%, black);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --accent-softer: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  --accent-line: color-mix(in srgb, var(--accent) 35%, var(--line));
+
+  --bg: #faf6f0;
+  --surface: #ffffff;
+  --surface-2: #f4eee6;
+  --surface-3: #ebe3d8;
+  --ink: #221c16;
+  --ink-2: #5a5047;
+  --muted: #857a6f;
+  --line: #e7ded3;
+  --line-strong: #d6cbbd;
+
+  --good: #15803d;
+  --good-soft: #e3f4e8;
+  --warn: #b45309;
+  --warn-soft: #fdf0dc;
+  --bad: #b91c1c;
+  --bad-soft: #fde6e4;
+  --info: #1d4ed8;
+  --info-soft: #e4ecfd;
+  --marigold: #f59e0b;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 2px rgb(60 40 20 / 0.06);
+  --shadow: 0 1px 2px rgb(60 40 20 / 0.05), 0 6px 20px rgb(60 40 20 / 0.06);
+  --shadow-lg: 0 10px 40px rgb(40 25 10 / 0.18);
+
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif;
+  --font-display: ui-rounded, 'SF Pro Rounded', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+
+  --sidebar-w: 248px;
+  --tabbar-h: 64px;
+  --topbar-h: 56px;
+  --focus: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-text: color-mix(in srgb, var(--accent) 55%, white);
+    --accent-soft: color-mix(in srgb, var(--accent) 22%, var(--surface));
+    --accent-softer: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    --accent-line: color-mix(in srgb, var(--accent) 45%, var(--line));
+
+    --bg: #15110d;
+    --surface: #1f1a15;
+    --surface-2: #29231c;
+    --surface-3: #352d25;
+    --ink: #f4ede4;
+    --ink-2: #cdc2b5;
+    --muted: #9c9083;
+    --line: #362e26;
+    --line-strong: #4a4035;
+
+    --good: #4ade80;
+    --good-soft: #163222;
+    --warn: #fbbf24;
+    --warn-soft: #3a2a10;
+    --bad: #f87171;
+    --bad-soft: #3d1a18;
+    --info: #93b4ff;
+    --info-soft: #1b2645;
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
+    --shadow-lg: 0 10px 40px rgb(0 0 0 / 0.5);
+  }
+}

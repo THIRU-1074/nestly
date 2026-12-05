@@ -130,7 +130,8 @@ class LaneASecurityTest {
         assertEquals("2026-12-07", get(owner, "todayHeadcount", "date"));
         assertFalse(owner.containsKey("myOutstanding"));
         assertEquals(1L, num(owner.get("openPolls")));
-        assertEquals(0L, num(owner.get("upcomingTournaments")));
+        // DemoB seeds one tournament in REGISTRATION.
+        assertEquals(1L, num(owner.get("upcomingTournaments")));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> ann = (List<Map<String, Object>>) owner.get("announcements");
         assertEquals(3, ann.size());
